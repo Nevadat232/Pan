@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Comandas de panadería</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="pagina">
+    <h1>Comandas de panadería</h1>
+
+    <p id="aviso" class="aviso" role="alert" hidden></p>
+
+    <form id="formulario" class="panel" novalidate>
+      <h2>Nueva comanda</h2>
+
+      <fieldset>
+        <legend>¿Quién hizo el pedido?</legend>
+        <div class="opciones opciones-clientes">
+          <label class="opcion color-amarillo"><input type="radio" name="cliente" value="canuto"><span><i></i>Canuto</span></label>
+          <label class="opcion color-verde"><input type="radio" name="cliente" value="karen"><span><i></i>Sr. Karen</span></label>
+          <label class="opcion color-gris"><input type="radio" name="cliente" value="gaston"><span><i></i>Gastón</span></label>
+          <label class="opcion color-rosado"><input type="radio" name="cliente" value="daniel"><span><i></i>Daniel Pinto</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>¿Qué pan pidió?</legend>
+        <div class="opciones">
+          <label class="opcion"><input type="radio" name="pan" value="hallullas"><span>Hallullas</span></label>
+          <label class="opcion"><input type="radio" name="pan" value="marraquetas"><span>Marraquetas</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset id="campo-formato" hidden>
+        <legend>¿Qué caja se usará?</legend>
+        <div class="opciones">
+          <label class="opcion"><input type="radio" name="formato" value="4"><span>Caja de 4 kg</span></label>
+          <label class="opcion"><input type="radio" name="formato" value="5"><span>Caja de 5 kg</span></label>
+        </div>
+      </fieldset>
+
+      <label class="etiqueta" for="kilos">¿Cuántos kilos?</label>
+      <input id="kilos" name="kilos" type="number" inputmode="decimal" min="0.5" max="5000" step="any" placeholder="Ej: 80">
+
+      <p id="vista-previa" class="vista-previa" aria-live="polite"></p>
+      <p id="error" class="error" role="alert"></p>
+
+      <button type="submit" class="boton boton-principal">Registrar comanda</button>
+    </form>
+
+    <section aria-labelledby="titulo-pendientes">
+      <h2 id="titulo-pendientes">Pendientes (<span id="num-pendientes">0</span>)</h2>
+      <div id="resumen" class="resumen"></div>
+      <div id="pendientes" class="comandas"></div>
+    </section>
+
+    <section aria-labelledby="titulo-completados">
+      <h2 id="titulo-completados">Completados (<span id="num-completados">0</span>)</h2>
+      <div id="completados" class="comandas"></div>
+    </section>
+  </main>
+
+  <script src="calculos.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
