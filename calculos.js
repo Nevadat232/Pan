@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
 
-  const CAJAS_POR_TORRE = 10;
+  const CAJAS_POR_FILA = 10; // máximo de cajas en una fila
   const KILOS_CAJA_HALLULLAS = 5;
 
   // porCaja: marraquetas de una caja llena.
@@ -32,15 +32,34 @@
     return { unidades, porPiso, pisos, filas: pisos * 3, sueltas: unidades - pisos * porPiso };
   }
 
-  // Combina cajas de 5 y 4 kg, todas llenas, usando la menor cantidad posible.
-  // Devuelve null si no se puede o si basta con un solo tamaño.
+  // Para comparar opciones: menos filas, menos filas a medias y menos cajas.
+  function esMejor(a, b) {
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return a[i] < b[i];
+    }
+    return false;
+  }
+
+  function puntaje(cajasPorTamano) {
+    return [
+      cajasPorTamano.reduce((s, n) => s + Math.ceil(n / CAJAS_POR_FILA), 0),
+      cajasPorTamano.filter((n) => n % CAJAS_POR_FILA).length,
+      cajasPorTamano.reduce((s, n) => s + n, 0)
+    ];
+  }
+
+  // Mejor mezcla de cajas llenas de 5 y 4 kg (cada fila de un solo tamaño).
+  // Devuelve null si no se puede llegar al peso exacto usando ambos tamaños.
   function combinar(kilos) {
     if (!Number.isInteger(kilos)) return null;
-    for (let cinco = Math.floor(kilos / 5); cinco > 0; cinco--) {
+    let mejor = null;
+    for (let cinco = 1; cinco * 5 < kilos; cinco++) {
       const resto = kilos - cinco * 5;
-      if (resto % 4 === 0) return resto ? { cinco, cuatro: resto / 4 } : null;
+      if (resto % 4) continue;
+      const opcion = { cinco, cuatro: resto / 4 };
+      if (!mejor || esMejor(puntaje([cinco, opcion.cuatro]), puntaje([mejor.cinco, mejor.cuatro]))) mejor = opcion;
     }
-    return null;
+    return mejor;
   }
 
   function calcular(pedido) {
@@ -68,10 +87,17 @@
       grupos: grupos.filter((g) => g.llenas),
       parcial,
       cajas,
-      torres: Math.floor(cajas / CAJAS_POR_TORRE),
-      cajasSueltas: cajas % CAJAS_POR_TORRE,
+      pilas: [],
+      filas: 0,
       marraquetas: null
     };
+
+    // pilas: las filas de cajas que hay que armar, separadas por tamaño.
+    resultado.pilas = grupos.map((g) => {
+      const total = g.llenas + (parcial && parcial.kilosCaja === g.kilosCaja ? 1 : 0);
+      return { kilosCaja: g.kilosCaja, completas: Math.floor(total / CAJAS_POR_FILA), resto: total % CAJAS_POR_FILA };
+    });
+    resultado.filas = resultado.pilas.reduce((s, p) => s + p.completas + (p.resto ? 1 : 0), 0);
 
     if (esMarraqueta) {
       const total = { total: 0, filas: 0, sueltas: 0, aproximado: false };
@@ -100,15 +126,14 @@
     return resultado;
   }
 
-  // Mejor opción: peso exacto en cajas llenas con la menor cantidad de cajas.
-  // Si empatan, se prefiere un solo tamaño. Si ninguna es exacta, la de menos cajas.
+  // Mejor opción: primero peso exacto en cajas llenas; luego la que menos filas
+  // arma y menos cajas obliga a contar. Si empatan, un solo tamaño.
   function recomendar(kilos) {
     const opciones = [5, 4, 'mixta']
       .map((formato) => ({ formato, r: calcular({ pan: 'marraquetas', formato, kilos }) }))
       .filter((o) => o.r);
-    const exactas = opciones.filter((o) => !o.r.parcial);
-    const candidatas = exactas.length ? exactas : opciones;
-    return candidatas.reduce((mejor, o) => (o.r.cajas < mejor.r.cajas ? o : mejor)).formato;
+    const nota = (r) => [r.parcial ? 1 : 0, ...puntaje(r.grupos.map((g) => g.llenas + (r.parcial ? 1 : 0)))];
+    return opciones.reduce((mejor, o) => (esMejor(nota(o.r), nota(mejor.r)) ? o : mejor)).formato;
   }
 
   // Próxima vez que el reloj del dispositivo marque esa hora, después de "desde".
@@ -129,6 +154,6 @@
       || a.creado - b.creado;
   }
 
-  global.Panaderia = { CAJAS_POR_TORRE, FORMATOS, PANES, CLIENTES, calcular, recomendar, proximaHora, comparar };
+  global.Panaderia = { CAJAS_POR_FILA, FORMATOS, PANES, CLIENTES, calcular, recomendar, proximaHora, comparar };
 })(window);
 
