@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const { FORMATOS, PANES, CLIENTES, calcular, comparar } = window.Panaderia;
+  const { FORMATOS, PANES, CLIENTES, calcular, recomendar, proximaHora, comparar } = window.Panaderia;
   const CLAVE = 'panaderia.comandas.v1';
   const KILOS_MAXIMOS = 5000;
 
@@ -18,7 +18,9 @@
       && Object.hasOwn(CLIENTES, p.cliente)
       && Object.hasOwn(PANES, p.pan)
       && Number.isFinite(p.kilos) && p.kilos > 0
-      && (p.pan !== 'marraquetas' || Object.hasOwn(FORMATOS, p.formato));
+      && (p.pan !== 'marraquetas' || Object.hasOwn(FORMATOS, p.formato)
+        || (p.formato === 'mixta' && calcular(p) !== null))
+      && Number.isFinite(p.creado);
   }
 
   function avisar(texto) {
@@ -99,56 +101,86 @@
     return partes.join(' + ');
   }
 
-  function detalleMarraquetas(r) {
-    const m = r.marraquetas;
-    const f = m.formato;
+  const unidades = (n, aprox) => `${aprox ? 'aprox. ' : ''}${plural(n, 'marraqueta', 'marraquetas')}`;
+
+  function textoCajasPorTamano(r) {
+    const partes = r.grupos.map((g) => `${textoCajas(g.llenas)} de ${g.kilosCaja} kg`);
+    if (r.parcial) partes.push(`1 caja con ${numero(r.parcial.kilos)} kg`);
+    return partes.join(' + ');
+  }
+
+  function bloqueArmado(formato, titulo, lineas) {
     const bloque = crear('div', 'detalle');
     const texto = crear('div');
-
-    texto.append(crear('p', 'detalle-titulo', `Armado: ${f.lateral} – ${f.medio} – ${f.lateral}`));
-    if (r.cajasLlenas) {
-      const aprox = f.aproximado ? 'aprox. ' : '';
-      texto.append(crear('p', '', `Cada caja llena (${aprox}${m.llena.unidades} un.): ${textoReparto(m.llena)}`));
-    }
-    if (m.parcial) {
-      texto.append(crear('p', 'destacado',
-        `Última caja, ${numero(r.kilosUltima)} kg (${m.parcial.unidades} un.): ${textoReparto(m.parcial)}`));
-    }
-    texto.append(crear('p', 'suave', `Total: ${f.aproximado ? 'aprox. ' : ''}${plural(m.total, 'marraqueta', 'marraquetas')}`));
-
-    bloque.append(dibujoPiso(f), texto);
+    texto.append(crear('p', 'detalle-titulo', titulo), ...lineas.map((l) => crear('p', '', l)));
+    bloque.append(dibujoPiso(formato), texto);
     return bloque;
+  }
+
+  function detalleCajas(r) {
+    const partes = [];
+    if (r.marraquetas) {
+      r.grupos.forEach((g) => {
+        const f = g.formato;
+        partes.push(bloqueArmado(f,
+          `${textoCajas(g.llenas)} de ${f.kilos} kg · armado ${f.lateral}-${f.medio}-${f.lateral}`,
+          [`Cada una: ${unidades(g.caja.unidades, f.aproximado)}`, textoReparto(g.caja)]));
+      });
+    }
+    if (r.parcial) {
+      const p = r.parcial;
+      const caja = crear('div', 'incompleta');
+      caja.append(crear('p', 'detalle-titulo', `Ojo: 1 caja de ${p.kilosCaja} kg va incompleta`));
+      let texto = `Poner solo ${numero(p.kilos)} kg`;
+      if (r.marraquetas) {
+        texto += ` = ${unidades(p.caja.unidades, p.formato.aproximado)} (${textoReparto(p.caja)})`;
+      }
+      caja.append(crear('p', '', texto));
+      partes.push(caja);
+    }
+    return partes;
   }
 
   function tarjeta(pedido) {
     const cliente = CLIENTES[pedido.cliente];
     const r = calcular(pedido);
-    const el = crear('article', `comanda color-${cliente.color}`);
+    const el = crear('article', `comanda color-${cliente.color}${pedido.lista ? ' terminada' : ''}`);
     el.dataset.id = pedido.id;
 
     const cabecera = crear('header');
     cabecera.append(crear('h3', '', cliente.nombre), crear('span', 'etiqueta-color', `Cajas ${cliente.cajas}`));
 
     const pan = crear('p', 'tipo-pan');
-    pan.append(crear('strong', '', PANES[pedido.pan].nombre), ` · ${numero(pedido.kilos)} kg · cajas de ${r.kilosCaja} kg`);
+    const formato = pedido.formato === 'mixta' ? 'cajas mixtas (5 y 4 kg)' : `cajas de ${pedido.formato || 5} kg`;
+    pan.append(crear('strong', '', PANES[pedido.pan].nombre), ` · ${numero(pedido.kilos)} kg · ${formato}`);
+
+    const reloj = crear('div', 'reloj');
+    if (!pedido.lista) {
+      reloj.dataset.creado = pedido.creado;
+      reloj.dataset.hora = cliente.horaLimite;
+      reloj.append(
+        crear('span', 'reloj-titulo', `Falta para las ${cliente.horaLimite}:00 a. m.`),
+        crear('span', 'reloj-tiempo'),
+        crear('span', 'reloj-atraso'));
+    }
 
     const datos = crear('dl', 'datos');
     datos.append(dato('Cajas', numero(r.cajas)), dato('Torres', textoTorres(r)));
-    if (r.marraquetas) {
-      const extra = r.marraquetas.sueltas ? ` + ${numero(r.marraquetas.sueltas)} un.` : '';
-      datos.append(dato('Filas', numero(r.marraquetas.filas) + extra));
-    }
+    if (r.marraquetas) datos.append(dato('Filas completas', numero(r.marraquetas.filas)));
 
-    el.append(cabecera, pan, datos);
-
+    el.append(cabecera);
+    if (!pedido.lista) el.append(reloj);
+    el.append(pan, datos);
+    if (pedido.formato === 'mixta') el.append(crear('p', 'mezcla', textoCajasPorTamano(r)));
+    el.append(...detalleCajas(r));
     if (r.marraquetas) {
-      el.append(detalleMarraquetas(r));
-    } else if (r.kilosUltima) {
-      el.append(crear('p', 'destacado', `La última caja lleva solo ${numero(r.kilosUltima)} kg`));
+      const m = r.marraquetas;
+      const fuera = m.sueltas ? ` (${numero(m.sueltas)} van además de las filas completas)` : '';
+      el.append(crear('p', 'total', `Total: ${unidades(m.total, m.aproximado)}${fuera}`));
     }
 
     const pie = crear('footer');
-    pie.append(crear('span', 'estado', `Estado: ${pedido.lista ? 'Lista' : 'No lista'}`));
+    pie.append(crear('span', 'estado', pedido.lista ? '✓ Lista' : 'No lista'));
 
     const borrar = crear('button', 'boton boton-borrar', 'Eliminar');
     borrar.type = 'button';
@@ -162,6 +194,38 @@
     pie.append(borrar, cambiar);
     el.append(pie);
     return el;
+  }
+
+  // ---------- Reloj y contadores ----------
+
+  const dos = (n) => String(n).padStart(2, '0');
+
+  function actualizarRelojes() {
+    const ahora = Date.now();
+    $('hora-actual').textContent = new Date(ahora).toLocaleString('es-CL',
+      { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+
+    document.querySelectorAll('.reloj').forEach((reloj) => {
+      const hora = Number(reloj.dataset.hora);
+      const segundos = Math.ceil((proximaHora(ahora, hora) - ahora) / 1000);
+      reloj.querySelector('.reloj-tiempo').textContent =
+        `${dos(Math.floor(segundos / 3600))}:${dos(Math.floor(segundos / 60) % 60)}:${dos(segundos % 60)}`;
+
+      // Si la primera hora límite ya pasó y sigue pendiente, se avisa.
+      const primera = proximaHora(Number(reloj.dataset.creado), hora);
+      const atrasada = ahora >= primera;
+      reloj.classList.toggle('atrasada', atrasada);
+      reloj.classList.toggle('urgente', !atrasada && segundos <= 3600);
+      reloj.querySelector('.reloj-atraso').textContent = atrasada
+        ? `Atrasada: debía estar lista el ${new Date(primera).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric' })} a las ${hora}:00`
+        : '';
+    });
+  }
+
+  // Se repite justo al cambiar cada segundo del reloj del dispositivo.
+  function tic() {
+    actualizarRelojes();
+    setTimeout(tic, 1000 - (Date.now() % 1000));
   }
 
   function pintarResumen(pendientes) {
@@ -191,6 +255,7 @@
     $('completados').replaceChildren(...(completados.length
       ? completados.map(tarjeta)
       : [crear('p', 'vacio', 'Todavía no hay pedidos completados.')]));
+    actualizarRelojes();
   }
 
   // ---------- Formulario ----------
@@ -208,30 +273,56 @@
   function revisar(p) {
     if (!p.cliente) return 'Elige quién hizo el pedido.';
     if (!p.pan) return 'Elige el tipo de pan.';
-    if (p.pan === 'marraquetas' && !p.formato) return 'Elige la caja de 4 o 5 kg.';
+    if (p.pan === 'marraquetas' && !p.formato) return 'Elige qué caja se usará.';
     if (!(p.kilos >= 0.5)) return 'Escribe los kilos (mínimo 0,5).';
     if (p.kilos > KILOS_MAXIMOS) return `Revisa los kilos: el máximo es ${numero(KILOS_MAXIMOS)}.`;
     return '';
   }
 
-  function actualizarFormulario() {
-    const p = leerFormulario();
-    $('campo-formato').hidden = p.pan !== 'marraquetas';
-    $('error').textContent = '';
+  const formatoElegido = (valor) => (valor === 'mixta' ? 'mixta' : Number(valor));
 
-    const listo = p.pan && (p.pan === 'hallullas' || p.formato) && p.kilos >= 0.5 && p.kilos <= KILOS_MAXIMOS;
-    if (!listo) {
-      $('vista-previa').textContent = '';
+  // Muestra en cada opción de caja cómo quedaría el pedido y cuál conviene.
+  function actualizarOpciones(kilos, valido) {
+    const mejor = valido ? recomendar(kilos) : null;
+    [4, 5, 'mixta'].forEach((formato) => {
+      const opcion = formulario.querySelector(`input[name="formato"][value="${formato}"]`);
+      const label = opcion.closest('label');
+      const r = valido ? calcular({ pan: 'marraquetas', formato, kilos }) : null;
+
+      if (formato === 'mixta') {
+        label.hidden = !r;
+        if (!r) opcion.checked = false;
+      }
+
+      let texto = '';
+      if (r && formato === 'mixta') texto = `${textoCajasPorTamano(r)} = ${textoCajas(r.cajas)}, todas llenas`;
+      else if (r && r.parcial) texto = `${textoCajas(r.cajas)}: la última lleva solo ${numero(r.parcial.kilos)} kg`;
+      else if (r) texto = `${textoCajas(r.cajas)}, todas llenas`;
+      label.querySelector('small').textContent = texto;
+      label.querySelector('em').hidden = formato !== mejor;
+    });
+  }
+
+  function actualizarFormulario() {
+    const kilos = Number($('kilos').value);
+    const valido = kilos >= 0.5 && kilos <= KILOS_MAXIMOS;
+    const pan = leerFormulario().pan;
+    $('campo-formato').hidden = pan !== 'marraquetas';
+    $('error').textContent = '';
+    actualizarOpciones(kilos, valido);
+
+    const p = leerFormulario();
+    const vista = $('vista-previa');
+    if (!valido || !p.pan || (p.pan === 'marraquetas' && !p.formato)) {
+      vista.textContent = '';
       return;
     }
-    const r = calcular({ ...p, formato: Number(p.formato) });
+    const r = calcular({ ...p, formato: formatoElegido(p.formato) });
     let texto = `${textoCajas(r.cajas)} = ${textoTorres(r)}`;
-    if (r.marraquetas) {
-      texto += ` · ${plural(r.marraquetas.filas, 'fila', 'filas')}`;
-      if (r.marraquetas.sueltas) texto += ` + ${numero(r.marraquetas.sueltas)} un.`;
-    }
-    if (r.kilosUltima) texto += ` · última caja con ${numero(r.kilosUltima)} kg`;
-    $('vista-previa').textContent = texto;
+    if (r.marraquetas) texto += ` · filas completas: ${numero(r.marraquetas.filas)}`;
+    if (r.parcial) texto += ` · 1 caja incompleta con ${numero(r.parcial.kilos)} kg`;
+    if (r.parcial && r.marraquetas) texto += ` (${unidades(r.parcial.caja.unidades, r.parcial.formato.aproximado)})`;
+    vista.textContent = texto;
   }
 
   formulario.addEventListener('input', actualizarFormulario);
@@ -249,7 +340,7 @@
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       cliente: p.cliente,
       pan: p.pan,
-      formato: p.pan === 'marraquetas' ? Number(p.formato) : null,
+      formato: p.pan === 'marraquetas' ? formatoElegido(p.formato) : null,
       kilos: Math.round(p.kilos * 1000) / 1000,
       lista: false,
       creado: Date.now()
@@ -291,4 +382,6 @@
 
   pintar();
   actualizarFormulario();
+  tic();
+  document.addEventListener('visibilitychange', actualizarRelojes);
 })();
