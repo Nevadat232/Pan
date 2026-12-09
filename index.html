@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Comandas de panadería</title>
+  <title>Pan 6 · Comandas</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="pagina">
-    <h1>Comandas de panadería</h1>
+    <header class="cabecera">
+      <h1>Pan 6 <small>comandas</small></h1>
+      <p id="hora-actual" class="hora-actual"></p>
+    </header>
 
     <p id="aviso" class="aviso" role="alert" hidden></p>
 
@@ -19,7 +22,7 @@
         <legend>¿Quién hizo el pedido?</legend>
         <div class="opciones opciones-clientes">
           <label class="opcion color-amarillo"><input type="radio" name="cliente" value="canuto"><span><i></i>Canuto</span></label>
-          <label class="opcion color-verde"><input type="radio" name="cliente" value="karen"><span><i></i>Sr. Karen</span></label>
+          <label class="opcion color-verde"><input type="radio" name="cliente" value="karen"><span><i></i>Sra. Karen</span></label>
           <label class="opcion color-gris"><input type="radio" name="cliente" value="gaston"><span><i></i>Gastón</span></label>
           <label class="opcion color-rosado"><input type="radio" name="cliente" value="daniel"><span><i></i>Daniel Pinto</span></label>
         </div>
@@ -33,16 +36,17 @@
         </div>
       </fieldset>
 
-      <fieldset id="campo-formato" hidden>
-        <legend>¿Qué caja se usará?</legend>
-        <div class="opciones">
-          <label class="opcion"><input type="radio" name="formato" value="4"><span>Caja de 4 kg</span></label>
-          <label class="opcion"><input type="radio" name="formato" value="5"><span>Caja de 5 kg</span></label>
-        </div>
-      </fieldset>
-
       <label class="etiqueta" for="kilos">¿Cuántos kilos?</label>
       <input id="kilos" name="kilos" type="number" inputmode="decimal" min="0.5" max="5000" step="any" placeholder="Ej: 80">
+
+      <fieldset id="campo-formato" class="campo-formato" hidden>
+        <legend>¿Qué caja se usará?</legend>
+        <div class="opciones opciones-formato">
+          <label class="opcion"><input type="radio" name="formato" value="4"><span><strong>Caja de 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+          <label class="opcion"><input type="radio" name="formato" value="5"><span><strong>Caja de 5 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+          <label class="opcion" hidden><input type="radio" name="formato" value="mixta"><span><strong>Mixta: 5 y 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+        </div>
+      </fieldset>
 
       <p id="vista-previa" class="vista-previa" aria-live="polite"></p>
       <p id="error" class="error" role="alert"></p>
