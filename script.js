@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const { FORMATOS, PANES, CLIENTES, calcular, recomendar, proximaHora, comparar } = window.Panaderia;
+  const { CAJAS_POR_FILA, FORMATOS, PANES, CLIENTES, calcular, recomendar, proximaHora, comparar } = window.Panaderia;
   const CLAVE = 'panaderia.comandas.v1';
   const KILOS_MAXIMOS = 5000;
 
@@ -57,12 +57,15 @@
   const plural = (n, uno, varios) => `${numero(n)} ${n === 1 ? uno : varios}`;
   const textoCajas = (n) => plural(n, 'caja', 'cajas');
 
-  function textoTorres(r) {
+  // Ej.: "9 filas de 5 kg + 1 fila de 4 kg con 9 cajas"
+  function textoPila(p) {
     const partes = [];
-    if (r.torres) partes.push(plural(r.torres, 'torre', 'torres'));
-    if (r.cajasSueltas) partes.push(textoCajas(r.cajasSueltas));
+    if (p.completas) partes.push(`${plural(p.completas, 'fila', 'filas')} de ${p.kilosCaja} kg`);
+    if (p.resto) partes.push(`1 fila de ${p.kilosCaja} kg con ${textoCajas(p.resto)}`);
     return partes.join(' + ');
   }
+
+  const textoFilas = (r) => r.pilas.map(textoPila).join(' + ');
 
   // ---------- Elementos ----------
 
@@ -73,13 +76,37 @@
     return el;
   }
 
-  function dato(titulo, valor) {
-    const caja = crear('div', 'dato');
-    caja.append(crear('dt', '', titulo), crear('dd', '', valor));
-    return caja;
+  // Una fila dibujada: 10 espacios, pintados los que llevan caja.
+  function dibujoFila(cajas, kilos) {
+    const fila = crear('div', 'pila');
+    for (let i = 0; i < CAJAS_POR_FILA; i++) fila.append(crear('span', i < cajas ? 'caja' : 'caja hueco'));
+    fila.append(crear('b', '', `${kilos} kg`));
+    return fila;
   }
 
-  // Dibujo de un piso: fila lateral, fila central, fila lateral.
+  function resumenFilas(r) {
+    const bloque = crear('div', 'filas');
+    r.pilas.forEach((p) => {
+      const grupo = crear('div', 'grupo');
+      const titulo = crear('p', 'grupo-titulo');
+      if (p.completas) {
+        titulo.append(crear('strong', '', plural(p.completas, 'fila', 'filas')), ` de ${p.kilosCaja} kg`);
+      }
+      if (p.resto) {
+        titulo.append(p.completas ? ' + ' : '', crear('strong', '', '1 fila'),
+          ` de ${p.kilosCaja} kg con `, crear('strong', '', textoCajas(p.resto)));
+      }
+      const dibujo = crear('div', 'pilas');
+      dibujo.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < p.completas; i++) dibujo.append(dibujoFila(CAJAS_POR_FILA, p.kilosCaja));
+      if (p.resto) dibujo.append(dibujoFila(p.resto, p.kilosCaja));
+      grupo.append(titulo, dibujo);
+      bloque.append(grupo);
+    });
+    return bloque;
+  }
+
+  // Dibujo de un piso dentro de la caja: lado, medio y lado.
   function dibujoPiso(formato) {
     const dibujo = crear('div', 'piso');
     dibujo.setAttribute('role', 'img');
@@ -96,18 +123,12 @@
 
   function textoReparto(c) {
     const partes = [];
-    if (c.pisos) partes.push(`${plural(c.pisos, 'piso', 'pisos')} (${plural(c.filas, 'fila', 'filas')})`);
+    if (c.pisos) partes.push(plural(c.pisos, 'piso', 'pisos'));
     if (c.sueltas) partes.push(`${c.sueltas} más`);
     return partes.join(' + ');
   }
 
   const unidades = (n, aprox) => `${aprox ? 'aprox. ' : ''}${plural(n, 'marraqueta', 'marraquetas')}`;
-
-  function textoCajasPorTamano(r) {
-    const partes = r.grupos.map((g) => `${textoCajas(g.llenas)} de ${g.kilosCaja} kg`);
-    if (r.parcial) partes.push(`1 caja con ${numero(r.parcial.kilos)} kg`);
-    return partes.join(' + ');
-  }
 
   function bloqueArmado(formato, titulo, lineas) {
     const bloque = crear('div', 'detalle');
@@ -123,8 +144,8 @@
       r.grupos.forEach((g) => {
         const f = g.formato;
         partes.push(bloqueArmado(f,
-          `${textoCajas(g.llenas)} de ${f.kilos} kg · armado ${f.lateral}-${f.medio}-${f.lateral}`,
-          [`Cada una: ${unidades(g.caja.unidades, f.aproximado)}`, textoReparto(g.caja)]));
+          `Caja de ${f.kilos} kg · armado ${f.lateral}-${f.medio}-${f.lateral}`,
+          [`Lleva ${unidades(g.caja.unidades, f.aproximado)}`, textoReparto(g.caja)]));
       });
     }
     if (r.parcial) {
@@ -164,19 +185,13 @@
         crear('span', 'reloj-atraso'));
     }
 
-    const datos = crear('dl', 'datos');
-    datos.append(dato('Cajas', numero(r.cajas)), dato('Torres', textoTorres(r)));
-    if (r.marraquetas) datos.append(dato('Filas completas', numero(r.marraquetas.filas)));
-
     el.append(cabecera);
     if (!pedido.lista) el.append(reloj);
-    el.append(pan, datos);
-    if (pedido.formato === 'mixta') el.append(crear('p', 'mezcla', textoCajasPorTamano(r)));
+    el.append(pan, resumenFilas(r));
     el.append(...detalleCajas(r));
     if (r.marraquetas) {
       const m = r.marraquetas;
-      const fuera = m.sueltas ? ` (${numero(m.sueltas)} van además de las filas completas)` : '';
-      el.append(crear('p', 'total', `Total: ${unidades(m.total, m.aproximado)}${fuera}`));
+      el.append(crear('p', 'total', `Total: ${unidades(m.total, m.aproximado)}`));
     }
 
     const pie = crear('footer');
@@ -235,8 +250,8 @@
       const lista = pendientes.filter((p) => p.pan === clave);
       if (!lista.length) return;
       const kilos = lista.reduce((s, p) => s + Math.round(p.kilos * 1000), 0) / 1000;
-      const cajas = lista.reduce((s, p) => s + calcular(p).cajas, 0);
-      resumen.append(crear('p', '', `${pan.nombre}: ${numero(kilos)} kg · ${textoCajas(cajas)}`));
+      const filas = lista.reduce((s, p) => s + calcular(p).filas, 0);
+      resumen.append(crear('p', '', `${pan.nombre}: ${numero(kilos)} kg · ${plural(filas, 'fila', 'filas')}`));
     });
   }
 
@@ -294,10 +309,8 @@
         if (!r) opcion.checked = false;
       }
 
-      let texto = '';
-      if (r && formato === 'mixta') texto = `${textoCajasPorTamano(r)} = ${textoCajas(r.cajas)}, todas llenas`;
-      else if (r && r.parcial) texto = `${textoCajas(r.cajas)}: la última lleva solo ${numero(r.parcial.kilos)} kg`;
-      else if (r) texto = `${textoCajas(r.cajas)}, todas llenas`;
+      let texto = r ? textoFilas(r) : '';
+      if (r && r.parcial) texto += ` (1 caja lleva solo ${numero(r.parcial.kilos)} kg)`;
       label.querySelector('small').textContent = texto;
       label.querySelector('em').hidden = formato !== mejor;
     });
@@ -318,8 +331,7 @@
       return;
     }
     const r = calcular({ ...p, formato: formatoElegido(p.formato) });
-    let texto = `${textoCajas(r.cajas)} = ${textoTorres(r)}`;
-    if (r.marraquetas) texto += ` · filas completas: ${numero(r.marraquetas.filas)}`;
+    let texto = textoFilas(r);
     if (r.parcial) texto += ` · 1 caja incompleta con ${numero(r.parcial.kilos)} kg`;
     if (r.parcial && r.marraquetas) texto += ` (${unidades(r.parcial.caja.unidades, r.parcial.formato.aproximado)})`;
     vista.textContent = texto;
@@ -385,3 +397,4 @@
   tic();
   document.addEventListener('visibilitychange', actualizarRelojes);
 })();
+
