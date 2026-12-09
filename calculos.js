@@ -19,10 +19,10 @@
   };
 
   const CLIENTES = {
-    canuto: { nombre: 'Canuto', color: 'amarillo', cajas: 'amarillas', orden: 1 },
-    karen: { nombre: 'Sr. Karen', color: 'verde', cajas: 'verdes', orden: 2 },
-    gaston: { nombre: 'Gastón', color: 'gris', cajas: 'grises', orden: 3 },
-    daniel: { nombre: 'Daniel Pinto', color: 'rosado', cajas: 'rosadas', orden: 4 }
+    canuto: { nombre: 'Canuto', color: 'amarillo', cajas: 'amarillas', orden: 1, horaLimite: 5 },
+    karen: { nombre: 'Sra. Karen', color: 'verde', cajas: 'verdes', orden: 2, horaLimite: 4 },
+    gaston: { nombre: 'Gastón', color: 'gris', cajas: 'grises', orden: 3, horaLimite: 5 },
+    daniel: { nombre: 'Daniel Pinto', color: 'rosado', cajas: 'rosadas', orden: 4, horaLimite: 5 }
   };
 
   // Reparte las marraquetas de una caja en pisos completos y sueltas.
@@ -32,44 +32,94 @@
     return { unidades, porPiso, pisos, filas: pisos * 3, sueltas: unidades - pisos * porPiso };
   }
 
-  function calcular(pedido) {
-    const formato = pedido.pan === 'marraquetas' ? FORMATOS[pedido.formato] : null;
-    const kilosCaja = formato ? formato.kilos : KILOS_CAJA_HALLULLAS;
+  // Combina cajas de 5 y 4 kg, todas llenas, usando la menor cantidad posible.
+  // Devuelve null si no se puede o si basta con un solo tamaño.
+  function combinar(kilos) {
+    if (!Number.isInteger(kilos)) return null;
+    for (let cinco = Math.floor(kilos / 5); cinco > 0; cinco--) {
+      const resto = kilos - cinco * 5;
+      if (resto % 4 === 0) return resto ? { cinco, cuatro: resto / 4 } : null;
+    }
+    return null;
+  }
 
+  function calcular(pedido) {
     // Se calcula en gramos para evitar errores con decimales.
     const gramos = Math.round(pedido.kilos * 1000);
-    const gramosCaja = kilosCaja * 1000;
-    const cajas = Math.ceil(gramos / gramosCaja);
-    const cajasLlenas = Math.floor(gramos / gramosCaja);
-    const gramosResto = gramos % gramosCaja;
+    const esMarraqueta = pedido.pan === 'marraquetas';
 
+    // grupos: cajas llenas de cada tamaño. parcial: la caja incompleta, si hay.
+    let grupos;
+    let parcial = null;
+
+    if (esMarraqueta && pedido.formato === 'mixta') {
+      const mezcla = combinar(gramos / 1000);
+      if (!mezcla) return null;
+      grupos = [{ kilosCaja: 5, llenas: mezcla.cinco }, { kilosCaja: 4, llenas: mezcla.cuatro }];
+    } else {
+      const kilosCaja = esMarraqueta ? FORMATOS[pedido.formato].kilos : KILOS_CAJA_HALLULLAS;
+      const resto = gramos % (kilosCaja * 1000);
+      grupos = [{ kilosCaja, llenas: Math.floor(gramos / (kilosCaja * 1000)) }];
+      if (resto) parcial = { kilosCaja, kilos: resto / 1000 };
+    }
+
+    const cajas = grupos.reduce((s, g) => s + g.llenas, 0) + (parcial ? 1 : 0);
     const resultado = {
-      kilosCaja,
+      grupos: grupos.filter((g) => g.llenas),
+      parcial,
       cajas,
-      cajasLlenas,
-      kilosUltima: gramosResto / 1000, // 0 si todas las cajas van llenas
       torres: Math.floor(cajas / CAJAS_POR_TORRE),
       cajasSueltas: cajas % CAJAS_POR_TORRE,
       marraquetas: null
     };
 
-    if (formato) {
-      const llena = repartirCaja(formato.porCaja, formato);
-      const parcial = gramosResto
-        ? repartirCaja(Math.ceil(gramosResto * formato.porCaja / gramosCaja), formato)
-        : null;
-
-      resultado.marraquetas = {
-        formato,
-        llena,
-        parcial,
-        total: cajasLlenas * llena.unidades + (parcial ? parcial.unidades : 0),
-        filas: cajasLlenas * llena.filas + (parcial ? parcial.filas : 0),
-        sueltas: cajasLlenas * llena.sueltas + (parcial ? parcial.sueltas : 0)
+    if (esMarraqueta) {
+      const total = { total: 0, filas: 0, sueltas: 0, aproximado: false };
+      const sumar = (caja, veces) => {
+        total.total += caja.unidades * veces;
+        total.filas += caja.filas * veces;
+        total.sueltas += caja.sueltas * veces;
       };
+      resultado.grupos.forEach((g) => {
+        const formato = FORMATOS[g.kilosCaja];
+        g.formato = formato;
+        g.caja = repartirCaja(formato.porCaja, formato);
+        total.aproximado = total.aproximado || formato.aproximado;
+        sumar(g.caja, g.llenas);
+      });
+      if (parcial) {
+        const formato = FORMATOS[parcial.kilosCaja];
+        parcial.formato = formato;
+        parcial.caja = repartirCaja(Math.ceil(parcial.kilos * formato.porCaja / formato.kilos), formato);
+        total.aproximado = total.aproximado || formato.aproximado;
+        sumar(parcial.caja, 1);
+      }
+      resultado.marraquetas = total;
     }
 
     return resultado;
+  }
+
+  // Mejor opción: peso exacto en cajas llenas con la menor cantidad de cajas.
+  // Si empatan, se prefiere un solo tamaño. Si ninguna es exacta, la de menos cajas.
+  function recomendar(kilos) {
+    const opciones = [5, 4, 'mixta']
+      .map((formato) => ({ formato, r: calcular({ pan: 'marraquetas', formato, kilos }) }))
+      .filter((o) => o.r);
+    const exactas = opciones.filter((o) => !o.r.parcial);
+    const candidatas = exactas.length ? exactas : opciones;
+    return candidatas.reduce((mejor, o) => (o.r.cajas < mejor.r.cajas ? o : mejor)).formato;
+  }
+
+  // Próxima vez que el reloj del dispositivo marque esa hora, después de "desde".
+  function proximaHora(desde, hora) {
+    const limite = new Date(desde);
+    limite.setHours(hora, 0, 0, 0);
+    if (limite.getTime() <= desde) {
+      limite.setDate(limite.getDate() + 1);
+      limite.setHours(hora, 0, 0, 0);
+    }
+    return limite.getTime();
   }
 
   // Primero tipo de pan, luego color de caja, y al final el más antiguo.
@@ -79,5 +129,6 @@
       || a.creado - b.creado;
   }
 
-  global.Panaderia = { CAJAS_POR_TORRE, FORMATOS, PANES, CLIENTES, calcular, comparar };
+  global.Panaderia = { CAJAS_POR_TORRE, FORMATOS, PANES, CLIENTES, calcular, recomendar, proximaHora, comparar };
 })(window);
+
