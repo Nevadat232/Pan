@@ -1,26 +1,53 @@
-// Interfaz: formulario, comandas y guardado en el navegador.
+// Interfaz: formulario, comandas, explicación y guardado en el navegador.
 (function () {
   'use strict';
 
-  const { CAJAS_POR_FILA, FORMATOS, PANES, CLIENTES, calcular, recomendar, proximaHora, comparar } = window.Panaderia;
+  const {
+    CAJAS_POR_FILA, PESO_CONTROL_HALLULLAS, FORMATOS, PANES, CLIENTES,
+    numero, plural, textoCajas, textoFilas, agruparFilas, kilosFila, calcular, recomendar, comparar,
+    evaluar, formatearOperacion, formatoResultado, explicar
+  } = window.Panaderia;
+
   const CLAVE = 'panaderia.comandas.v1';
   const KILOS_MAXIMOS = 5000;
+  const MAX_FILAS_MANUAL = 500;
+  const RETRASO_MOVER = 420; // ms que se ve la comanda antes de pasar a otra sección
 
   const $ = (id) => document.getElementById(id);
   const formulario = $('formulario');
+  const sinAnimacion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let pedidos = cargar();
+  let animar = null;       // comanda que entra con animación
+  let manualGrupos = [];   // filas definidas a mano para la comanda en preparación
+  let historial = [];      // operaciones hechas en la calculadora
+  let campoActivo = 'm-cajas';
 
   // ---------- Guardado ----------
 
   function esValido(p) {
-    return p && typeof p.id === 'string'
+    if (!(p && typeof p.id === 'string'
       && Object.hasOwn(CLIENTES, p.cliente)
       && Object.hasOwn(PANES, p.pan)
       && Number.isFinite(p.kilos) && p.kilos > 0
-      && (p.pan !== 'marraquetas' || Object.hasOwn(FORMATOS, p.formato)
-        || (p.formato === 'mixta' && calcular(p) !== null))
-      && Number.isFinite(p.creado);
+      && Number.isFinite(p.creado))) return false;
+    if (p.modo === 'manual') return calcular(p) !== null;
+    return p.pan !== 'marraquetas'
+      || Object.hasOwn(FORMATOS, p.formato)
+      || (p.formato === 'mixta' && calcular(p) !== null);
+  }
+
+  // Deja "hechas" (filas terminadas) y "lista" coherentes entre sí. También
+  // adapta las comandas guardadas con versiones anteriores, que no tenían filas marcadas.
+  function normalizar(p) {
+    const total = calcular(p).filas.length;
+    let hechas = Array.isArray(p.hechas)
+      ? p.hechas.filter((i) => Number.isInteger(i) && i >= 0 && i < total)
+      : null;
+    if (!hechas) hechas = p.lista ? [...Array(total).keys()] : [];
+    p.hechas = [...new Set(hechas)].sort((a, b) => a - b);
+    p.lista = p.hechas.length === total;
+    return p;
   }
 
   function avisar(texto) {
@@ -34,7 +61,7 @@
       texto = localStorage.getItem(CLAVE);
       const datos = JSON.parse(texto || '[]');
       if (!Array.isArray(datos)) throw new Error('formato inesperado');
-      return datos.filter(esValido);
+      return datos.filter(esValido).map(normalizar);
     } catch (e) {
       // Se conserva una copia antes de que se sobrescriba.
       try { if (texto) localStorage.setItem(CLAVE + '.respaldo', texto); } catch (_) { /* sin almacenamiento */ }
@@ -51,22 +78,6 @@
     }
   }
 
-  // ---------- Textos ----------
-
-  const numero = (n) => n.toLocaleString('es-CL', { maximumFractionDigits: 3 });
-  const plural = (n, uno, varios) => `${numero(n)} ${n === 1 ? uno : varios}`;
-  const textoCajas = (n) => plural(n, 'caja', 'cajas');
-
-  // Ej.: "9 filas de 5 kg + 1 fila de 4 kg con 9 cajas"
-  function textoPila(p) {
-    const partes = [];
-    if (p.completas) partes.push(`${plural(p.completas, 'fila', 'filas')} de ${p.kilosCaja} kg`);
-    if (p.resto) partes.push(`1 fila de ${p.kilosCaja} kg con ${textoCajas(p.resto)}`);
-    return partes.join(' + ');
-  }
-
-  const textoFilas = (r) => r.pilas.map(textoPila).join(' + ');
-
   // ---------- Elementos ----------
 
   function crear(etiqueta, clase, texto) {
@@ -76,34 +87,20 @@
     return el;
   }
 
-  // Una fila dibujada: 10 espacios, pintados los que llevan caja.
-  function dibujoFila(cajas, kilos) {
-    const fila = crear('div', 'pila');
-    for (let i = 0; i < CAJAS_POR_FILA; i++) fila.append(crear('span', i < cajas ? 'caja' : 'caja hueco'));
-    fila.append(crear('b', '', `${kilos} kg`));
-    return fila;
+  function boton(clase, texto, accion) {
+    const b = crear('button', clase, texto);
+    b.type = 'button';
+    if (accion) b.dataset.accion = accion;
+    return b;
   }
 
-  function resumenFilas(r) {
-    const bloque = crear('div', 'filas');
-    r.pilas.forEach((p) => {
-      const grupo = crear('div', 'grupo');
-      const titulo = crear('p', 'grupo-titulo');
-      if (p.completas) {
-        titulo.append(crear('strong', '', plural(p.completas, 'fila', 'filas')), ` de ${p.kilosCaja} kg`);
-      }
-      if (p.resto) {
-        titulo.append(p.completas ? ' + ' : '', crear('strong', '', '1 fila'),
-          ` de ${p.kilosCaja} kg con `, crear('strong', '', textoCajas(p.resto)));
-      }
-      const dibujo = crear('div', 'pilas');
-      dibujo.setAttribute('aria-hidden', 'true');
-      for (let i = 0; i < p.completas; i++) dibujo.append(dibujoFila(CAJAS_POR_FILA, p.kilosCaja));
-      if (p.resto) dibujo.append(dibujoFila(p.resto, p.kilosCaja));
-      grupo.append(titulo, dibujo);
-      bloque.append(grupo);
-    });
-    return bloque;
+  const unidades = (n, aprox) => `${aprox ? 'aprox. ' : ''}${plural(n, 'marraqueta', 'marraquetas')}`;
+
+  function textoReparto(c) {
+    const partes = [];
+    if (c.pisos) partes.push(plural(c.pisos, 'piso', 'pisos'));
+    if (c.sueltas) partes.push(`${c.sueltas} más`);
+    return partes.join(' + ');
   }
 
   // Dibujo de un piso dentro de la caja: lado, medio y lado.
@@ -113,7 +110,7 @@
     dibujo.setAttribute('aria-label',
       `Un piso: ${formato.lateral} a un lado, ${formato.medio} al medio y ${formato.lateral} al otro lado`);
     [formato.lateral, formato.medio, formato.lateral].forEach((cantidad) => {
-      const fila = crear('div', 'fila');
+      const fila = crear('div', 'fila-pan');
       for (let i = 0; i < cantidad; i++) fila.append(crear('span', 'pan'));
       fila.append(crear('b', '', String(cantidad)));
       dibujo.append(fila);
@@ -121,126 +118,209 @@
     return dibujo;
   }
 
-  function textoReparto(c) {
-    const partes = [];
-    if (c.pisos) partes.push(plural(c.pisos, 'piso', 'pisos'));
-    if (c.sueltas) partes.push(`${c.sueltas} más`);
-    return partes.join(' + ');
+  function detalleArmado(r) {
+    const tamanos = r.tamanos.filter((t) => t.llenas > 0);
+    if (!tamanos.length) return null;
+    const det = crear('details', 'armado');
+    det.append(crear('summary', '', 'Cómo armar cada caja'));
+    tamanos.forEach((t) => {
+      const f = t.formato;
+      const bloque = crear('div', 'armado-tipo');
+      const texto = crear('div');
+      texto.append(
+        crear('p', 'armado-titulo', `Caja de ${f.kilos} kg · armado ${f.lateral}-${f.medio}-${f.lateral}`),
+        crear('p', '', `Lleva ${unidades(f.porCaja, f.aproximado)}`),
+        crear('p', '', textoReparto(t.caja)));
+      bloque.append(dibujoPiso(f), texto);
+      det.append(bloque);
+    });
+    return det;
   }
 
-  const unidades = (n, aprox) => `${aprox ? 'aprox. ' : ''}${plural(n, 'marraqueta', 'marraquetas')}`;
+  // ---------- Filas de cajas ----------
 
-  function bloqueArmado(formato, titulo, lineas) {
-    const bloque = crear('div', 'detalle');
-    const texto = crear('div');
-    texto.append(crear('p', 'detalle-titulo', titulo), ...lineas.map((l) => crear('p', '', l)));
-    bloque.append(dibujoPiso(formato), texto);
+  function etiquetaFila(r, i, hecha) {
+    const f = r.filas[i];
+    const inc = f.incompleta != null ? `, una caja incompleta con ${numero(f.incompleta)} kg` : '';
+    return `Fila ${i + 1}: ${textoCajas(f.cajas)} de ${f.kilosCaja} kg${inc}. ${hecha ? 'Terminada' : 'Pendiente'}`;
+  }
+
+  function botonFila(r, i, hecha) {
+    const f = r.filas[i];
+    const b = crear('button', 'fila');
+    b.type = 'button';
+    b.dataset.accion = 'fila';
+    b.dataset.fila = String(i);
+    b.setAttribute('aria-pressed', String(hecha));
+    b.setAttribute('aria-label', etiquetaFila(r, i, hecha));
+
+    const cuerpo = crear('span', 'fila-cuerpo');
+    const pila = crear('span', 'pila-cajas');
+    for (let k = 0; k < CAJAS_POR_FILA; k++) {
+      let clase = 'caja vacia';
+      if (k < f.cajas) clase = f.incompleta != null && k === f.cajas - 1 ? 'caja incompleta' : 'caja';
+      pila.append(crear('span', clase));
+    }
+    cuerpo.append(crear('span', 'fila-num', String(i + 1)), pila, crear('span', 'fila-kg', `${f.kilosCaja} kg`));
+    if (f.incompleta != null) cuerpo.append(crear('span', 'fila-kg-inc', `${numero(f.incompleta)} kg`));
+
+    b.append(cuerpo, crear('span', 'fila-ok', '✓'));
+    return b;
+  }
+
+  function bloqueFilas(r, hechas) {
+    const bloque = crear('div', 'filas');
+    agruparFilas(r.filas).forEach((g) => {
+      const grupo = crear('div', 'grupo');
+      const titulo = crear('p', 'grupo-titulo');
+      const partes = [];
+      if (g.completas) {
+        const frag = document.createDocumentFragment();
+        frag.append(crear('strong', '', plural(g.completas, 'fila', 'filas')), ` de ${g.kilosCaja} kg`);
+        partes.push(frag);
+      }
+      g.restos.forEach((c) => {
+        const frag = document.createDocumentFragment();
+        frag.append(crear('strong', '', '1 fila'), ` de ${g.kilosCaja} kg con `, crear('strong', '', textoCajas(c)));
+        partes.push(frag);
+      });
+      partes.forEach((p, i) => {
+        if (i) titulo.append(' + ');
+        titulo.append(p);
+      });
+
+      const pilas = crear('div', 'pilas');
+      g.indices.forEach((i) => pilas.append(botonFila(r, i, hechas.has(i))));
+      grupo.append(titulo, pilas);
+      bloque.append(grupo);
+    });
     return bloque;
   }
 
-  function detalleCajas(r) {
-    const partes = [];
-    if (r.marraquetas) {
-      r.grupos.forEach((g) => {
-        const f = g.formato;
-        partes.push(bloqueArmado(f,
-          `Caja de ${f.kilos} kg · armado ${f.lateral}-${f.medio}-${f.lateral}`,
-          [`Lleva ${unidades(g.caja.unidades, f.aproximado)}`, textoReparto(g.caja)]));
-      });
-    }
-    if (r.parcial) {
-      const p = r.parcial;
-      const caja = crear('div', 'incompleta');
-      caja.append(crear('p', 'detalle-titulo', `Ojo: 1 caja de ${p.kilosCaja} kg va incompleta`));
-      let texto = `Poner solo ${numero(p.kilos)} kg`;
-      if (r.marraquetas) {
-        texto += ` = ${unidades(p.caja.unidades, p.formato.aproximado)} (${textoReparto(p.caja)})`;
-      }
-      caja.append(crear('p', '', texto));
-      partes.push(caja);
-    }
-    return partes;
+  function notaIncompletas(r) {
+    if (!r.incompletas.length) return null;
+    const nota = crear('div', 'nota-roja');
+    nota.append(crear('strong', '', r.incompletas.length === 1 ? 'Caja incompleta' : `${r.incompletas.length} cajas incompletas`));
+    r.incompletas.slice(0, 4).forEach((x) => {
+      let texto = `Fila ${x.fila + 1}: poner solo ${numero(x.kilos)} kg en una caja de ${x.kilosCaja} kg`;
+      if (r.marraquetas) texto += ` (= ${unidades(x.caja.unidades, x.formato.aproximado)}: ${textoReparto(x.caja)})`;
+      nota.append(crear('p', '', texto));
+    });
+    if (r.incompletas.length > 4) nota.append(crear('p', '', `y ${r.incompletas.length - 4} más (ver el «?»)`));
+    return nota;
+  }
+
+  // ---------- Comandas ----------
+
+  function textoAvance(hechas, total) {
+    return `${hechas} de ${plural(total, 'fila', 'filas')} terminadas`;
+  }
+
+  function pintarAvance(avance, hechas, total) {
+    avance.querySelector('.avance-texto').textContent = textoAvance(hechas, total);
+    avance.querySelector('.avance-relleno').style.width = `${total ? (hechas / total) * 100 : 0}%`;
   }
 
   function tarjeta(pedido) {
     const cliente = CLIENTES[pedido.cliente];
     const r = calcular(pedido);
-    const el = crear('article', `comanda color-${cliente.color}${pedido.lista ? ' terminada' : ''}`);
+    const hechas = new Set(pedido.hechas);
+    const el = crear('article',
+      `comanda color-${cliente.color}${pedido.lista ? ' terminada' : ''}${pedido.id === animar ? ' entra' : ''}`);
     el.dataset.id = pedido.id;
 
     const cabecera = crear('header');
-    cabecera.append(crear('h3', '', cliente.nombre), crear('span', 'etiqueta-color', `Cajas ${cliente.cajas}`));
+    const quien = crear('div', 'quien');
+    quien.append(crear('h3', '', cliente.nombre), crear('span', 'etiqueta-color', `Cajas ${cliente.cajas}`));
+    const ayuda = boton('boton-ayuda', '?', 'explicar');
+    ayuda.setAttribute('aria-label', 'Explicar cómo se calculó esta comanda');
+    ayuda.title = 'Cómo se calculó';
+    cabecera.append(quien, ayuda);
 
+    const cuerpo = crear('div', 'cuerpo');
+
+    let formato = `cajas de ${pedido.formato || 5} kg`;
+    if (pedido.modo === 'manual') formato = 'filas armadas a mano';
+    else if (pedido.formato === 'mixta') formato = 'cajas mixtas (5 y 4 kg)';
     const pan = crear('p', 'tipo-pan');
-    const formato = pedido.formato === 'mixta' ? 'cajas mixtas (5 y 4 kg)' : `cajas de ${pedido.formato || 5} kg`;
-    pan.append(crear('strong', '', PANES[pedido.pan].nombre), ` · ${numero(pedido.kilos)} kg · ${formato}`);
+    const detalle = crear('span', '', ` · ${numero(r.kilos)} kg · ${formato}`);
+    pan.append(crear('strong', '', PANES[pedido.pan].nombre), detalle);
+    if (pedido.modo === 'manual') pan.append(crear('span', 'chip', 'Manual'));
 
-    const reloj = crear('div', 'reloj');
-    if (!pedido.lista) {
-      reloj.dataset.creado = pedido.creado;
-      reloj.dataset.hora = cliente.horaLimite;
-      reloj.append(
-        crear('span', 'reloj-titulo', `Falta para las ${cliente.horaLimite}:00 a. m.`),
-        crear('span', 'reloj-tiempo'),
-        crear('span', 'reloj-atraso'));
-    }
+    const avance = crear('div', 'avance');
+    const barra = crear('span', 'avance-barra');
+    barra.append(crear('i', 'avance-relleno'));
+    avance.append(crear('span', 'avance-texto'), barra);
+    pintarAvance(avance, hechas.size, r.filas.length);
 
-    el.append(cabecera);
-    if (!pedido.lista) el.append(reloj);
-    el.append(pan, resumenFilas(r));
-    el.append(...detalleCajas(r));
+    cuerpo.append(pan, avance, bloqueFilas(r, hechas));
+
+    const nota = notaIncompletas(r);
+    if (nota) cuerpo.append(nota);
     if (r.marraquetas) {
-      const m = r.marraquetas;
-      el.append(crear('p', 'total', `Total: ${unidades(m.total, m.aproximado)}`));
+      const armado = detalleArmado(r);
+      if (armado) cuerpo.append(armado);
+      cuerpo.append(crear('p', 'total', `Total: ${unidades(r.marraquetas.total, r.marraquetas.aproximado)}`));
+    }
+    if (pedido.pan === 'hallullas') {
+      const control = crear('p', 'control');
+      control.append('Pesaje final: al terminar las filas, pesar el conjunto y dejarlo en ',
+        crear('strong', '', `${numero(PESO_CONTROL_HALLULLAS)} kg`), '.');
+      cuerpo.append(control);
     }
 
     const pie = crear('footer');
-    pie.append(crear('span', 'estado', pedido.lista ? '✓ Lista' : 'No lista'));
+    const estado = crear('span', `estado${pedido.lista ? ' estado-lista' : ''}`, pedido.lista ? '✓ Lista' : 'No lista');
+    const borrar = boton('boton boton-borrar', 'Eliminar', 'eliminar');
+    const cambiar = boton(pedido.lista ? 'boton' : 'boton boton-principal',
+      pedido.lista ? 'Marcar como No lista' : 'Marcar como Lista', 'cambiar');
+    pie.append(estado, borrar, cambiar);
 
-    const borrar = crear('button', 'boton boton-borrar', 'Eliminar');
-    borrar.type = 'button';
-    borrar.dataset.accion = 'eliminar';
-
-    const cambiar = crear('button', pedido.lista ? 'boton' : 'boton boton-principal',
-      pedido.lista ? 'Marcar como No lista' : 'Marcar como Lista');
-    cambiar.type = 'button';
-    cambiar.dataset.accion = 'cambiar';
-
-    pie.append(borrar, cambiar);
-    el.append(pie);
+    el.append(cabecera, cuerpo, pie);
     return el;
   }
 
-  // ---------- Reloj y contadores ----------
-
-  const dos = (n) => String(n).padStart(2, '0');
-
-  function actualizarRelojes() {
-    const ahora = Date.now();
-    $('hora-actual').textContent = new Date(ahora).toLocaleString('es-CL',
-      { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-
-    document.querySelectorAll('.reloj').forEach((reloj) => {
-      const hora = Number(reloj.dataset.hora);
-      const segundos = Math.ceil((proximaHora(ahora, hora) - ahora) / 1000);
-      reloj.querySelector('.reloj-tiempo').textContent =
-        `${dos(Math.floor(segundos / 3600))}:${dos(Math.floor(segundos / 60) % 60)}:${dos(segundos % 60)}`;
-
-      // Si la primera hora límite ya pasó y sigue pendiente, se avisa.
-      const primera = proximaHora(Number(reloj.dataset.creado), hora);
-      const atrasada = ahora >= primera;
-      reloj.classList.toggle('atrasada', atrasada);
-      reloj.classList.toggle('urgente', !atrasada && segundos <= 3600);
-      reloj.querySelector('.reloj-atraso').textContent = atrasada
-        ? `Atrasada: debía estar lista el ${new Date(primera).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric' })} a las ${hora}:00`
-        : '';
+  // Actualiza una comanda sin volver a dibujarla (así no se pierde el foco ni se repite la animación).
+  function refrescar(el, pedido) {
+    const r = calcular(pedido);
+    const hechas = new Set(pedido.hechas);
+    el.classList.toggle('terminada', pedido.lista);
+    el.querySelectorAll('.fila').forEach((b) => {
+      const i = Number(b.dataset.fila);
+      b.setAttribute('aria-pressed', String(hechas.has(i)));
+      b.setAttribute('aria-label', etiquetaFila(r, i, hechas.has(i)));
     });
+    pintarAvance(el.querySelector('.avance'), hechas.size, r.filas.length);
+    const estado = el.querySelector('.estado');
+    estado.textContent = pedido.lista ? '✓ Lista' : 'No lista';
+    estado.classList.toggle('estado-lista', pedido.lista);
+    const cambiar = el.querySelector('[data-accion="cambiar"]');
+    cambiar.textContent = pedido.lista ? 'Marcar como No lista' : 'Marcar como Lista';
+    cambiar.className = pedido.lista ? 'boton' : 'boton boton-principal';
   }
 
-  // Se repite justo al cambiar cada segundo del reloj del dispositivo.
-  function tic() {
-    actualizarRelojes();
-    setTimeout(tic, 1000 - (Date.now() % 1000));
+  // La comanda se desvanece un instante y luego aparece en su nueva sección.
+  function moverTarjeta(el, id) {
+    el.classList.add('saliendo');
+    setTimeout(() => {
+      animar = id;
+      pintar();
+    }, sinAnimacion() ? 0 : RETRASO_MOVER);
+  }
+
+  function cambiarFila(pedido, i) {
+    const total = calcular(pedido).filas.length;
+    const hechas = new Set(pedido.hechas);
+    if (hechas.has(i)) hechas.delete(i);
+    else hechas.add(i);
+    pedido.hechas = [...hechas].sort((a, b) => a - b);
+    pedido.lista = pedido.hechas.length === total; // todas marcadas = comanda lista
+  }
+
+  function marcarLista(pedido, lista) {
+    const total = calcular(pedido).filas.length;
+    pedido.hechas = lista ? [...Array(total).keys()] : [];
+    pedido.lista = lista;
   }
 
   function pintarResumen(pendientes) {
@@ -249,9 +329,10 @@
     Object.entries(PANES).forEach(([clave, pan]) => {
       const lista = pendientes.filter((p) => p.pan === clave);
       if (!lista.length) return;
-      const kilos = lista.reduce((s, p) => s + Math.round(p.kilos * 1000), 0) / 1000;
-      const filas = lista.reduce((s, p) => s + calcular(p).filas, 0);
-      resumen.append(crear('p', '', `${pan.nombre}: ${numero(kilos)} kg · ${plural(filas, 'fila', 'filas')}`));
+      const kilos = lista.reduce((s, p) => s + Math.round(calcular(p).kilos * 1000), 0) / 1000;
+      const faltan = lista.reduce((s, p) => s + calcular(p).filas.length - p.hechas.length, 0);
+      resumen.append(crear('p', 'resumen-item',
+        `${pan.nombre}: ${numero(kilos)} kg · ${plural(faltan, 'fila', 'filas')} por hacer`));
     });
   }
 
@@ -270,28 +351,104 @@
     $('completados').replaceChildren(...(completados.length
       ? completados.map(tarjeta)
       : [crear('p', 'vacio', 'Todavía no hay pedidos completados.')]));
-    actualizarRelojes();
+    animar = null;
   }
 
-  // ---------- Formulario ----------
+  // ---------- Explicación (?) ----------
+
+  const dialogo = $('dialogo');
+
+  function abrirExplicacion(pedido) {
+    const ex = explicar(pedido);
+    if (!ex) return;
+    const cuerpo = $('dialogo-cuerpo');
+    cuerpo.replaceChildren();
+    $('dialogo-titulo').textContent = `Cómo se calculó · ${CLIENTES[pedido.cliente].nombre}`;
+
+    const datos = crear('section', 'ex-seccion');
+    datos.append(crear('h3', '', 'Datos usados'));
+    const dl = crear('dl', 'ex-datos');
+    ex.datos.forEach(([k, v]) => {
+      const par = crear('div');
+      par.append(crear('dt', '', k), crear('dd', '', v));
+      dl.append(par);
+    });
+    datos.append(dl);
+
+    const pasos = crear('section', 'ex-seccion');
+    pasos.append(crear('h3', '', 'Paso a paso'));
+    const lista = crear('ol', 'ex-pasos');
+    ex.pasos.forEach((paso) => {
+      const li = crear('li');
+      li.append(crear('h4', '', paso.titulo));
+      paso.lineas.forEach((l) => li.append(crear('p', l.op ? 'ex-op' : 'ex-txt', l.texto)));
+      lista.append(li);
+    });
+    pasos.append(lista);
+
+    const final = crear('section', 'ex-resultado');
+    final.append(crear('h3', '', 'Resultado final'));
+    ex.resultado.forEach((t) => final.append(crear('p', '', t)));
+
+    cuerpo.append(datos, pasos, final);
+    cuerpo.scrollTop = 0;
+    dialogo.showModal();
+  }
+
+  $('dialogo-cerrar').addEventListener('click', () => dialogo.close());
+  dialogo.addEventListener('click', (evento) => {
+    if (evento.target === dialogo) dialogo.close(); // clic en el fondo
+  });
+
+  // ---------- Botones de las comandas ----------
+
+  document.addEventListener('click', (evento) => {
+    const btn = evento.target.closest('.comanda [data-accion]');
+    if (!btn) return;
+    const el = btn.closest('.comanda');
+    const pedido = pedidos.find((p) => p.id === el.dataset.id);
+    if (!pedido) return;
+    const antes = pedido.lista;
+
+    switch (btn.dataset.accion) {
+      case 'fila':
+        cambiarFila(pedido, Number(btn.dataset.fila));
+        guardar();
+        refrescar(el, pedido);
+        if (pedido.lista !== antes) moverTarjeta(el, pedido.id);
+        else pintarResumen(pedidos.filter((p) => !p.lista).sort(comparar));
+        break;
+      case 'cambiar':
+        marcarLista(pedido, !pedido.lista);
+        guardar();
+        refrescar(el, pedido);
+        moverTarjeta(el, pedido.id);
+        break;
+      case 'explicar':
+        abrirExplicacion(pedido);
+        break;
+      case 'eliminar': {
+        const nombre = CLIENTES[pedido.cliente].nombre;
+        if (!confirm(`¿Eliminar la comanda de ${nombre} (${numero(calcular(pedido).kilos)} kg)?`)) return;
+        pedidos = pedidos.filter((p) => p.id !== pedido.id);
+        guardar();
+        pintar();
+        break;
+      }
+    }
+  });
+
+  // ---------- Formulario: cálculo rápido ----------
 
   function leerFormulario() {
     const datos = new FormData(formulario);
     return {
       cliente: datos.get('cliente'),
       pan: datos.get('pan'),
+      modo: datos.get('modo') || 'rapido',
       formato: datos.get('formato'),
       kilos: Number($('kilos').value)
     };
-  }
-
-  function revisar(p) {
-    if (!p.cliente) return 'Elige quién hizo el pedido.';
-    if (!p.pan) return 'Elige el tipo de pan.';
-    if (p.pan === 'marraquetas' && !p.formato) return 'Elige qué caja se usará.';
-    if (!(p.kilos >= 0.5)) return 'Escribe los kilos (mínimo 0,5).';
-    if (p.kilos > KILOS_MAXIMOS) return `Revisa los kilos: el máximo es ${numero(KILOS_MAXIMOS)}.`;
-    return '';
   }
 
   const formatoElegido = (valor) => (valor === 'mixta' ? 'mixta' : Number(valor));
@@ -310,31 +467,239 @@
       }
 
       let texto = r ? textoFilas(r) : '';
-      if (r && r.parcial) texto += ` (1 caja lleva solo ${numero(r.parcial.kilos)} kg)`;
+      if (r && r.incompletas.length) texto += ` (1 caja lleva solo ${numero(r.incompletas[0].kilos)} kg)`;
       label.querySelector('small').textContent = texto;
       label.querySelector('em').hidden = formato !== mejor;
     });
   }
 
-  function actualizarFormulario() {
-    const kilos = Number($('kilos').value);
-    const valido = kilos >= 0.5 && kilos <= KILOS_MAXIMOS;
-    const pan = leerFormulario().pan;
-    $('campo-formato').hidden = pan !== 'marraquetas';
-    $('error').textContent = '';
-    actualizarOpciones(kilos, valido);
-
-    const p = leerFormulario();
+  function vistaRapida(p, kilos, valido) {
     const vista = $('vista-previa');
     if (!valido || !p.pan || (p.pan === 'marraquetas' && !p.formato)) {
       vista.textContent = '';
       return;
     }
-    const r = calcular({ ...p, formato: formatoElegido(p.formato) });
-    let texto = textoFilas(r);
-    if (r.parcial) texto += ` · 1 caja incompleta con ${numero(r.parcial.kilos)} kg`;
-    if (r.parcial && r.marraquetas) texto += ` (${unidades(r.parcial.caja.unidades, r.parcial.formato.aproximado)})`;
+    const r = calcular({ pan: p.pan, formato: formatoElegido(p.formato), kilos });
+    let texto = `${plural(r.filas.length, 'fila', 'filas')}: ${textoFilas(r)}`;
+    if (r.incompletas.length) {
+      texto += ` · 1 caja incompleta con ${numero(r.incompletas[0].kilos)} kg`;
+      if (r.marraquetas) texto += ` (${unidades(r.incompletas[0].caja.unidades, r.incompletas[0].formato.aproximado)})`;
+    }
     vista.textContent = texto;
+  }
+
+  // ---------- Formulario: cálculo manual ----------
+
+  const NOMBRES_CAMPO = { 'm-cajas': 'Cajas por fila', 'm-veces': 'Filas iguales', 'm-inc-kilos': 'Kilos de la caja incompleta' };
+  const expr = $('calc-expr');
+  const salida = $('calc-res');
+
+  function vistaCalculadora() {
+    const texto = expr.value.trim();
+    salida.classList.remove('calc-error');
+    if (!texto) {
+      salida.textContent = '0';
+      return;
+    }
+    const r = evaluar(texto);
+    salida.textContent = r.ok ? formatoResultado(r.valor) : '…';
+  }
+
+  // Calcula, guarda la operación en el historial y deja el resultado para seguir operando.
+  function igual() {
+    const texto = expr.value.trim();
+    if (!texto) return null;
+    const r = evaluar(texto);
+    if (!r.ok) {
+      salida.textContent = r.error;
+      salida.classList.add('calc-error');
+      return null;
+    }
+    if (/[+\-−–×÷*/xX]/.test(texto.replace(/^[-−]/, ''))) {
+      historial.push(`${formatearOperacion(texto)} = ${formatoResultado(r.valor)}`);
+      if (historial.length > 30) historial.shift();
+      pintarHistorial();
+    }
+    expr.value = String(r.valor).replace('.', ',');
+    vistaCalculadora();
+    return r.valor;
+  }
+
+  function pintarHistorial() {
+    $('calc-historial').replaceChildren(...historial.slice(-4).reverse().map((h) => crear('li', '', h)));
+  }
+
+  function usarResultado() {
+    const valor = igual();
+    if (valor === null) return;
+    if (campoActivo === 'm-inc-kilos') $('m-inc').checked = true;
+    const campo = $(campoActivo);
+    campo.value = String(valor);
+    actualizarFormulario();
+    campo.focus();
+  }
+
+  const kilosGrupo = (g) => Math.round(kilosFila(g) * g.veces * 1000) / 1000;
+
+  function pintarManual() {
+    const lista = $('m-lista');
+    lista.replaceChildren();
+    manualGrupos.forEach((g, i) => {
+      const li = crear('li');
+      let texto = `${plural(g.veces, 'fila', 'filas')} · ${textoCajas(g.cajas)} de ${g.kilosCaja} kg`;
+      if (g.incompleta != null) texto += ` (1 incompleta: ${numero(g.incompleta)} kg)`;
+      const detalle = crear('span', 'lista-texto');
+      detalle.append(crear('strong', '', texto), crear('small', '', `= ${numero(kilosGrupo(g))} kg`));
+      const quitar = boton('quitar', '✕');
+      quitar.dataset.quitar = String(i);
+      quitar.setAttribute('aria-label', `Quitar el grupo ${i + 1}`);
+      li.append(detalle, quitar);
+      lista.append(li);
+    });
+  }
+
+  function pedidoManual(p) {
+    return { pan: p.pan, modo: 'manual', manual: { grupos: manualGrupos } };
+  }
+
+  function actualizarManual(p) {
+    const permitidos = p.pan === 'marraquetas' ? [4, 5] : [5];
+    formulario.querySelectorAll('input[name="m-kc"]').forEach((input) => {
+      const ok = permitidos.includes(Number(input.value));
+      input.closest('label').hidden = !ok;
+      if (!ok) input.checked = false;
+    });
+    if (!formulario.querySelector('input[name="m-kc"]:checked')) {
+      formulario.querySelector('input[name="m-kc"][value="5"]').checked = true;
+    }
+    manualGrupos = manualGrupos.filter((g) => permitidos.includes(g.kilosCaja));
+
+    $('m-inc-campo').hidden = !$('m-inc').checked;
+    $('calc-usar').textContent = `Usar resultado en «${NOMBRES_CAMPO[campoActivo]}»`;
+    pintarManual();
+
+    const vista = $('vista-previa');
+    const r = manualGrupos.length ? calcular(pedidoManual(p)) : null;
+    vista.textContent = r
+      ? `Total: ${numero(r.kilos)} kg · ${plural(r.filas.length, 'fila', 'filas')} · ${textoCajas(r.cajas)}`
+      : '';
+  }
+
+  function agregarFila() {
+    const error = $('m-error');
+    error.textContent = '';
+    const cajas = Number($('m-cajas').value);
+    const veces = Number($('m-veces').value);
+    const kilosCaja = Number(formulario.querySelector('input[name="m-kc"]:checked').value);
+    const usaIncompleta = $('m-inc').checked;
+    const incompleta = usaIncompleta ? Number($('m-inc-kilos').value) : null;
+
+    if (!Number.isInteger(cajas) || cajas < 1 || cajas > CAJAS_POR_FILA) {
+      error.textContent = `Las cajas por fila deben ser un número entero de 1 a ${CAJAS_POR_FILA}.`;
+      return;
+    }
+    if (!Number.isInteger(veces) || veces < 1) {
+      error.textContent = 'Escribe cuántas filas iguales son (mínimo 1).';
+      return;
+    }
+    if (usaIncompleta && !(incompleta > 0 && incompleta < kilosCaja)) {
+      error.textContent = `Los kilos de la caja incompleta deben ser mayores que 0 y menores que ${kilosCaja}.`;
+      return;
+    }
+    const total = manualGrupos.reduce((s, g) => s + g.veces, 0) + veces;
+    if (total > MAX_FILAS_MANUAL) {
+      error.textContent = `El máximo es ${MAX_FILAS_MANUAL} filas por comanda.`;
+      return;
+    }
+
+    manualGrupos.push({ veces, cajas, kilosCaja, incompleta });
+    $('m-cajas').value = '';
+    $('m-veces').value = '1';
+    $('m-inc').checked = false;
+    $('m-inc-kilos').value = '';
+    campoActivo = 'm-cajas';
+    actualizarFormulario();
+    $('m-cajas').focus();
+  }
+
+  $('m-agregar').addEventListener('click', agregarFila);
+  $('m-lista').addEventListener('click', (evento) => {
+    const b = evento.target.closest('[data-quitar]');
+    if (!b) return;
+    manualGrupos.splice(Number(b.dataset.quitar), 1);
+    actualizarFormulario();
+  });
+
+  $('teclado').addEventListener('click', (evento) => {
+    const tecla = evento.target.closest('[data-tecla]');
+    if (!tecla) return;
+    const t = tecla.dataset.tecla;
+    if (t === '=') {
+      igual(); // muestra el resultado o el aviso de error por sí misma
+      return;
+    }
+    if (t === 'C') expr.value = '';
+    else if (t === '<') expr.value = expr.value.slice(0, -1);
+    else expr.value += t;
+    vistaCalculadora();
+  });
+  expr.addEventListener('input', vistaCalculadora);
+  $('calc-usar').addEventListener('click', usarResultado);
+
+  formulario.addEventListener('focusin', (evento) => {
+    if (NOMBRES_CAMPO[evento.target.id]) {
+      campoActivo = evento.target.id;
+      $('calc-usar').textContent = `Usar resultado en «${NOMBRES_CAMPO[campoActivo]}»`;
+    }
+  });
+
+  // Enter no debe registrar la comanda por accidente mientras se arman filas.
+  formulario.addEventListener('keydown', (evento) => {
+    if (evento.key !== 'Enter' || evento.target.tagName === 'BUTTON') return;
+    if (evento.target.id === 'calc-expr') {
+      evento.preventDefault();
+      igual();
+    } else if (evento.target.closest('#bloque-manual')) {
+      evento.preventDefault();
+      if (evento.target.matches('input[type="number"]')) agregarFila();
+    }
+  });
+
+  // ---------- Formulario: general ----------
+
+  function actualizarFormulario() {
+    const p = leerFormulario();
+    const listo = Boolean(p.cliente && p.pan);
+    const manual = p.modo === 'manual';
+
+    $('campo-modo').hidden = !listo;
+    $('bloque-rapido').hidden = !listo || manual;
+    $('bloque-manual').hidden = !listo || !manual;
+    $('campo-formato').hidden = p.pan !== 'marraquetas';
+    $('error').textContent = '';
+
+    const kilos = p.kilos;
+    const valido = kilos >= 0.5 && kilos <= KILOS_MAXIMOS;
+    actualizarOpciones(kilos, valido);
+
+    if (listo && manual) actualizarManual(p);
+    else vistaRapida(p, kilos, valido);
+  }
+
+  function revisar(p) {
+    if (!p.cliente) return 'Elige quién hizo el pedido.';
+    if (!p.pan) return 'Elige el tipo de pan.';
+    if (p.modo === 'manual') {
+      if (!manualGrupos.length) return 'Agrega al menos una fila.';
+      const r = calcular(pedidoManual(p));
+      if (!r) return 'Revisa las filas que agregaste.';
+      if (r.kilos > KILOS_MAXIMOS) return `Revisa los kilos: el máximo es ${numero(KILOS_MAXIMOS)}.`;
+      return '';
+    }
+    if (p.pan === 'marraquetas' && !p.formato) return 'Elige qué caja se usará.';
+    if (!(p.kilos >= 0.5)) return 'Escribe los kilos (mínimo 0,5).';
+    if (p.kilos > KILOS_MAXIMOS) return `Revisa los kilos: el máximo es ${numero(KILOS_MAXIMOS)}.`;
+    return '';
   }
 
   formulario.addEventListener('input', actualizarFormulario);
@@ -348,40 +713,44 @@
       $('error').textContent = error;
       return;
     }
-    pedidos.push({
+
+    const base = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       cliente: p.cliente,
       pan: p.pan,
-      formato: p.pan === 'marraquetas' ? formatoElegido(p.formato) : null,
-      kilos: Math.round(p.kilos * 1000) / 1000,
+      hechas: [],
       lista: false,
       creado: Date.now()
-    });
+    };
+    if (p.modo === 'manual') {
+      const r = calcular(pedidoManual(p));
+      pedidos.push({
+        ...base,
+        modo: 'manual',
+        formato: null,
+        kilos: r.kilos,
+        manual: { grupos: manualGrupos.map((g) => ({ ...g })), operaciones: historial.slice(-30) }
+      });
+    } else {
+      pedidos.push({
+        ...base,
+        modo: 'rapido',
+        formato: p.pan === 'marraquetas' ? formatoElegido(p.formato) : null,
+        kilos: Math.round(p.kilos * 1000) / 1000
+      });
+    }
+
+    animar = base.id;
     guardar();
     pintar();
     formulario.reset();
+    manualGrupos = [];
+    historial = [];
+    campoActivo = 'm-cajas';
+    pintarHistorial();
+    vistaCalculadora();
     actualizarFormulario();
     $('vista-previa').textContent = `Comanda de ${CLIENTES[p.cliente].nombre} registrada.`;
-  });
-
-  // ---------- Botones de las comandas ----------
-
-  document.addEventListener('click', (evento) => {
-    const boton = evento.target.closest('[data-accion]');
-    if (!boton) return;
-    const id = boton.closest('.comanda').dataset.id;
-    const pedido = pedidos.find((p) => p.id === id);
-    if (!pedido) return;
-
-    if (boton.dataset.accion === 'cambiar') {
-      pedido.lista = !pedido.lista;
-    } else {
-      const nombre = CLIENTES[pedido.cliente].nombre;
-      if (!confirm(`¿Eliminar la comanda de ${nombre} (${numero(pedido.kilos)} kg)?`)) return;
-      pedidos = pedidos.filter((p) => p.id !== id);
-    }
-    guardar();
-    pintar();
   });
 
   // Mantiene al día otras pestañas abiertas en el mismo navegador.
@@ -394,7 +763,5 @@
 
   pintar();
   actualizarFormulario();
-  tic();
-  document.addEventListener('visibilitychange', actualizarRelojes);
 })();
 
