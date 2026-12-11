@@ -10,7 +10,6 @@
   <main class="pagina">
     <header class="cabecera">
       <h1>Pan 6 <small>comandas</small></h1>
-      <p id="hora-actual" class="hora-actual"></p>
     </header>
 
     <p id="aviso" class="aviso" role="alert" hidden></p>
@@ -36,17 +35,94 @@
         </div>
       </fieldset>
 
-      <label class="etiqueta" for="kilos">¿Cuántos kilos?</label>
-      <input id="kilos" name="kilos" type="number" inputmode="decimal" min="0.5" max="5000" step="any" placeholder="Ej: 80">
-
-      <fieldset id="campo-formato" class="campo-formato" hidden>
-        <legend>¿Qué caja se usará?</legend>
-        <div class="opciones opciones-formato">
-          <label class="opcion"><input type="radio" name="formato" value="4"><span><strong>Caja de 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
-          <label class="opcion"><input type="radio" name="formato" value="5"><span><strong>Caja de 5 kg</strong><em hidden>Recomendada</em><small></small></span></label>
-          <label class="opcion" hidden><input type="radio" name="formato" value="mixta"><span><strong>Mixta: 5 y 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+      <fieldset id="campo-modo" class="revela" hidden>
+        <legend>¿Cómo quieres calcular?</legend>
+        <div class="opciones opciones-lista">
+          <label class="opcion"><input type="radio" name="modo" value="rapido" checked><span><strong>Cálculo rápido</strong><small>El sistema arma las filas a partir de los kilos</small></span></label>
+          <label class="opcion"><input type="radio" name="modo" value="manual"><span><strong>Cálculo manual</strong><small>Tú armas las filas con la calculadora</small></span></label>
         </div>
       </fieldset>
+
+      <!-- Cálculo rápido -->
+      <div id="bloque-rapido" class="revela" hidden>
+        <label class="etiqueta" for="kilos">¿Cuántos kilos?</label>
+        <input id="kilos" name="kilos" type="number" inputmode="decimal" min="0.5" max="5000" step="any" placeholder="Ej: 80">
+
+        <fieldset id="campo-formato" class="campo-formato revela" hidden>
+          <legend>¿Qué caja se usará?</legend>
+          <div class="opciones opciones-lista">
+            <label class="opcion"><input type="radio" name="formato" value="4"><span><strong>Caja de 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+            <label class="opcion"><input type="radio" name="formato" value="5"><span><strong>Caja de 5 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+            <label class="opcion" hidden><input type="radio" name="formato" value="mixta"><span><strong>Mixta: 5 y 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <!-- Cálculo manual -->
+      <div id="bloque-manual" class="manual revela" hidden>
+        <section class="calc" aria-label="Calculadora">
+          <h3 class="subtitulo">Calculadora</h3>
+          <div class="calc-pantalla">
+            <input id="calc-expr" type="text" inputmode="none" autocomplete="off" spellcheck="false" aria-label="Operación" placeholder="Ej: 486 − 450">
+            <output id="calc-res" for="calc-expr" aria-live="polite">0</output>
+          </div>
+          <div id="teclado" class="teclado">
+            <button type="button" class="tecla tecla-borrar" data-tecla="C" aria-label="Borrar todo">C</button>
+            <button type="button" class="tecla tecla-borrar" data-tecla="&lt;" aria-label="Borrar el último">⌫</button>
+            <button type="button" class="tecla tecla-op" data-tecla="(">(</button>
+            <button type="button" class="tecla tecla-op" data-tecla=")">)</button>
+            <button type="button" class="tecla" data-tecla="7">7</button>
+            <button type="button" class="tecla" data-tecla="8">8</button>
+            <button type="button" class="tecla" data-tecla="9">9</button>
+            <button type="button" class="tecla tecla-op" data-tecla="÷" aria-label="Dividir">÷</button>
+            <button type="button" class="tecla" data-tecla="4">4</button>
+            <button type="button" class="tecla" data-tecla="5">5</button>
+            <button type="button" class="tecla" data-tecla="6">6</button>
+            <button type="button" class="tecla tecla-op" data-tecla="×" aria-label="Multiplicar">×</button>
+            <button type="button" class="tecla" data-tecla="1">1</button>
+            <button type="button" class="tecla" data-tecla="2">2</button>
+            <button type="button" class="tecla" data-tecla="3">3</button>
+            <button type="button" class="tecla tecla-op" data-tecla="−" aria-label="Restar">−</button>
+            <button type="button" class="tecla" data-tecla="0">0</button>
+            <button type="button" class="tecla" data-tecla=",">,</button>
+            <button type="button" class="tecla tecla-igual" data-tecla="=" aria-label="Calcular">=</button>
+            <button type="button" class="tecla tecla-op" data-tecla="+" aria-label="Sumar">+</button>
+          </div>
+          <button type="button" id="calc-usar" class="boton boton-suave">Usar resultado en «Cajas por fila»</button>
+          <ol id="calc-historial" class="historial" aria-label="Operaciones hechas"></ol>
+        </section>
+
+        <section class="constructor" aria-label="Filas de la comanda">
+          <h3 class="subtitulo">Filas de la comanda</h3>
+
+          <div class="campos-fila">
+            <label class="campo">Cajas por fila
+              <input id="m-cajas" type="number" inputmode="numeric" min="1" max="10" step="1" placeholder="1 a 10">
+            </label>
+            <label class="campo">Filas iguales
+              <input id="m-veces" type="number" inputmode="numeric" min="1" max="500" step="1" value="1">
+            </label>
+          </div>
+
+          <fieldset class="campo-kc">
+            <legend>Kilos por caja</legend>
+            <div class="opciones">
+              <label class="opcion"><input type="radio" name="m-kc" value="4"><span>4 kg</span></label>
+              <label class="opcion"><input type="radio" name="m-kc" value="5" checked><span>5 kg</span></label>
+            </div>
+          </fieldset>
+
+          <label class="marca"><input type="checkbox" id="m-inc"><span>Una caja de esta fila va incompleta</span></label>
+          <label id="m-inc-campo" class="campo" hidden>Kilos de esa caja
+            <input id="m-inc-kilos" type="number" inputmode="decimal" min="0" step="any" placeholder="Ej: 2">
+          </label>
+
+          <p id="m-error" class="error" role="alert"></p>
+          <button type="button" id="m-agregar" class="boton">Agregar fila</button>
+
+          <ul id="m-lista" class="lista-filas" aria-label="Filas agregadas"></ul>
+        </section>
+      </div>
 
       <p id="vista-previa" class="vista-previa" aria-live="polite"></p>
       <p id="error" class="error" role="alert"></p>
@@ -57,6 +133,10 @@
     <section aria-labelledby="titulo-pendientes">
       <h2 id="titulo-pendientes">Pendientes (<span id="num-pendientes">0</span>)</h2>
       <div id="resumen" class="resumen"></div>
+      <p class="leyenda">
+        <span><i class="muestra muestra-roja"></i>Caja incompleta</span>
+        <span><i class="muestra muestra-hecha"></i>Fila terminada: toca una fila para marcarla</span>
+      </p>
       <div id="pendientes" class="comandas"></div>
     </section>
 
@@ -66,7 +146,19 @@
     </section>
   </main>
 
+  <dialog id="dialogo" class="dialogo" aria-labelledby="dialogo-titulo">
+    <div class="dialogo-caja">
+      <header class="dialogo-cab">
+        <h2 id="dialogo-titulo">¿Cómo se calculó?</h2>
+        <button type="button" id="dialogo-cerrar" class="cerrar" aria-label="Cerrar">✕</button>
+      </header>
+      <div id="dialogo-cuerpo" class="dialogo-cuerpo"></div>
+    </div>
+  </dialog>
+
   <script src="calculos.js"></script>
+  <script src="calculadora.js"></script>
+  <script src="explicar.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
