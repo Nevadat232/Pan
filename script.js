@@ -462,8 +462,10 @@
       const r = valido ? calcular({ pan: 'marraquetas', formato, kilos }) : null;
 
       if (formato === 'mixta') {
-        label.hidden = !r;
-        if (!r) opcion.checked = false;
+        // Si las cajas de 4 kg ya dan el peso exacto, mezclar no tiene sentido.
+        const sobra = !r || kilos % 4 === 0;
+        label.hidden = sobra;
+        if (sobra) opcion.checked = false;
       }
 
       let texto = r ? textoFilas(r) : '';
