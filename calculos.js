@@ -59,18 +59,16 @@
     ];
   }
 
-  // Mejor mezcla de cajas llenas de 5 y 4 kg (cada fila de un solo tamaño).
-  // Devuelve null si no se puede llegar al peso exacto usando ambos tamaños.
+  // Mezcla de cajas llenas de 5 y 4 kg que da el peso exacto, con la menor cantidad
+  // posible de cajas de 5 kg: casi todo va en cajas de 4 kg y las de 5 kg solo
+  // completan lo que falta. Devuelve null si no se puede llegar al peso exacto.
   function combinar(kilos) {
     if (!Number.isInteger(kilos)) return null;
-    let mejor = null;
     for (let cinco = 1; cinco * 5 < kilos; cinco++) {
       const resto = kilos - cinco * 5;
-      if (resto % 4) continue;
-      const opcion = { cinco, cuatro: resto / 4 };
-      if (!mejor || esMejor(puntaje([cinco, opcion.cuatro]), puntaje([mejor.cinco, mejor.cuatro]))) mejor = opcion;
+      if (resto % 4 === 0) return { cinco, cuatro: resto / 4 };
     }
-    return mejor;
+    return null;
   }
 
   // Kilos que lleva una fila: { cajas, kilosCaja, incompleta }. "incompleta" son los
@@ -172,7 +170,7 @@
     if (esMarraqueta && pedido.formato === 'mixta') {
       const mezcla = combinar(gramos / 1000);
       if (!mezcla) return null;
-      tamanos = [{ kilosCaja: 5, cajas: mezcla.cinco }, { kilosCaja: 4, cajas: mezcla.cuatro }];
+      tamanos = [{ kilosCaja: 4, cajas: mezcla.cuatro }, { kilosCaja: 5, cajas: mezcla.cinco }];
     } else {
       const kilosCaja = esMarraqueta ? FORMATOS[pedido.formato].kilos : KILOS_CAJA_HALLULLAS;
       const resto = gramos % (kilosCaja * 1000);
@@ -236,4 +234,3 @@
     calcular, recomendar, comparar
   };
 })(window);
-
