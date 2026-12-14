@@ -55,7 +55,7 @@
         op(`a = ${n(a)} cajas de 5 kg → ${n(a)} × 5 = ${kg(5 * a)}`),
         op(`${n(K)} − ${n(5 * a)} = ${kg(K - 5 * a)} → ${n(K - 5 * a)} ÷ 4 = ${n(b)} cajas de 4 kg`),
         op(`Comprobación: ${n(5 * a)} + ${n(4 * b)} = ${kg(5 * a + 4 * b)}`),
-        txt('De todas las combinaciones exactas se eligió la que arma menos filas y menos filas a medias.')
+        txt('Se usan las menos cajas de 5 kg posibles (solo las que hacen falta para que el peso salga exacto) y el resto va en cajas de 4 kg.')
       ]
     };
   }
