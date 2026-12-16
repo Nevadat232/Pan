@@ -4,7 +4,8 @@
 
   const {
     CAJAS_POR_FILA, PESO_CONTROL_HALLULLAS, FORMATOS, PANES, CLIENTES,
-    numero, plural, textoCajas, textoFilas, agruparFilas, kilosFila, calcular, recomendar, comparar,
+    numero, plural, textoCajas, textoFilas, textoLatas, textoLatasUnidades, agruparFilas, kilosFila,
+    formatosPermitidos, calcular, recomendar, comparar,
     evaluar, formatearOperacion, formatoResultado, explicar
   } = window.Panaderia;
 
@@ -92,6 +93,27 @@
     b.type = 'button';
     if (accion) b.dataset.accion = accion;
     return b;
+  }
+
+  // Icono del pan (dibujado en index.html, se elige solo según el tipo de pan).
+  const SVG = 'http://www.w3.org/2000/svg';
+  function iconoPan(pan, clase = 'icono-pan') {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', clase);
+    svg.setAttribute('viewBox', '0 0 64 64');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG, 'use');
+    use.setAttribute('href', `#pan-${pan}`);
+    svg.append(use);
+    return svg;
+  }
+
+  // Latas en texto: rosita en latas + unidades; coliza y bollos en latas.
+  function textoLatasTotal(L) {
+    return L.unidadesLata ? textoLatasUnidades(L.unidades, L.unidadesLata) : textoLatas(L.total);
+  }
+  function textoLatasIncompleta(x, L) {
+    return L.unidadesLata ? textoLatasUnidades(x.unidades, L.unidadesLata) : textoLatas(x.latas);
   }
 
   const unidades = (n, aprox) => `${aprox ? 'aprox. ' : ''}${plural(n, 'marraqueta', 'marraquetas')}`;
@@ -204,6 +226,7 @@
     r.incompletas.slice(0, 4).forEach((x) => {
       let texto = `Fila ${x.fila + 1}: poner solo ${numero(x.kilos)} kg en una caja de ${x.kilosCaja} kg`;
       if (r.marraquetas) texto += ` (= ${unidades(x.caja.unidades, x.formato.aproximado)}: ${textoReparto(x.caja)})`;
+      if (r.latas) texto += ` (= ${textoLatasIncompleta(x, r.latas)})`;
       nota.append(crear('p', '', texto));
     });
     if (r.incompletas.length > 4) nota.append(crear('p', '', `y ${r.incompletas.length - 4} más (ver el «?»)`));
@@ -242,10 +265,16 @@
     let formato = `cajas de ${pedido.formato || 5} kg`;
     if (pedido.modo === 'manual') formato = 'filas armadas a mano';
     else if (pedido.formato === 'mixta') formato = 'cajas mixtas (5 y 4 kg)';
-    const pan = crear('p', 'tipo-pan');
-    const detalle = crear('span', '', ` · ${numero(r.kilos)} kg · ${formato}`);
-    pan.append(crear('strong', '', PANES[pedido.pan].nombre), detalle);
-    if (pedido.modo === 'manual') pan.append(crear('span', 'chip', 'Manual'));
+    const pan = crear('div', 'tipo-pan');
+    const ficha = crear('span', 'ficha-pan');
+    ficha.append(iconoPan(pedido.pan));
+    const textoPan = crear('div', 'tipo-pan-texto');
+    const nombrePan = crear('p', 'tipo-pan-nombre');
+    nombrePan.append(crear('strong', '', PANES[pedido.pan].nombre));
+    if (pedido.modo === 'manual') nombrePan.append(crear('span', 'chip', 'Manual'));
+    if (pedido.pan === 'marraquetas' && cliente.regla) nombrePan.append(crear('span', 'chip chip-regla', cliente.regla));
+    textoPan.append(nombrePan, crear('p', 'tipo-pan-detalle', `${numero(r.kilos)} kg · ${formato}`));
+    pan.append(ficha, textoPan);
 
     const avance = crear('div', 'avance');
     const barra = crear('span', 'avance-barra');
@@ -261,6 +290,18 @@
       const armado = detalleArmado(r);
       if (armado) cuerpo.append(armado);
       cuerpo.append(crear('p', 'total', `Total: ${unidades(r.marraquetas.total, r.marraquetas.aproximado)}`));
+    }
+    if (r.latas) {
+      const L = r.latas;
+      const latas = crear('div', 'latas');
+      const total = crear('p', 'latas-total');
+      total.append(crear('strong', '', textoLatasTotal(L)));
+      if (L.unidadesLata) total.append(crear('span', '', ` · ${numero(L.unidades)} un.`));
+      const porCaja = L.unidadesLata
+        ? `${textoLatasUnidades(Math.round(L.porCaja * L.unidadesLata), L.unidadesLata)} por caja de 5 kg`
+        : `${textoLatas(L.porCaja)} por caja de 5 kg`;
+      latas.append(total, crear('p', 'latas-caja', porCaja));
+      cuerpo.append(latas);
     }
     if (pedido.pan === 'hallullas') {
       const control = crear('p', 'control');
@@ -331,9 +372,20 @@
       if (!lista.length) return;
       const kilos = lista.reduce((s, p) => s + Math.round(calcular(p).kilos * 1000), 0) / 1000;
       const faltan = lista.reduce((s, p) => s + calcular(p).filas.length - p.hechas.length, 0);
-      resumen.append(crear('p', 'resumen-item',
-        `${pan.nombre}: ${numero(kilos)} kg · ${plural(faltan, 'fila', 'filas')} por hacer`));
+      const item = crear('p', 'resumen-item');
+      item.append(iconoPan(clave, 'icono-pan icono-mini'), crear('strong', '', pan.nombre),
+        crear('span', '', `${numero(kilos)} kg · ${plural(faltan, 'fila', 'filas')} por hacer`));
+      resumen.append(item);
     });
+  }
+
+  // Cambia un contador con un pequeño salto cuando el número cambia.
+  function contar(el, n) {
+    if (el.textContent === String(n)) return;
+    el.textContent = n;
+    el.classList.remove('salta');
+    void el.offsetWidth; // reinicia la animación
+    el.classList.add('salta');
   }
 
   function pintar() {
@@ -341,8 +393,8 @@
     const pendientes = ordenados.filter((p) => !p.lista);
     const completados = ordenados.filter((p) => p.lista);
 
-    $('num-pendientes').textContent = pendientes.length;
-    $('num-completados').textContent = completados.length;
+    contar($('num-pendientes'), pendientes.length);
+    contar($('num-completados'), completados.length);
     pintarResumen(pendientes);
 
     $('pendientes').replaceChildren(...(pendientes.length
@@ -454,18 +506,28 @@
   const formatoElegido = (valor) => (valor === 'mixta' ? 'mixta' : Number(valor));
 
   // Muestra en cada opción de caja cómo quedaría el pedido y cuál conviene.
-  function actualizarOpciones(kilos, valido) {
-    const mejor = valido ? recomendar(kilos) : null;
+  function actualizarOpciones(kilos, valido, cliente) {
+    // Algunos clientes tienen caja obligatoria (Gastón: torre de 5 kg, armado 4-1-4).
+    const permitidos = formatosPermitidos(cliente, 'marraquetas');
+    const fija = permitidos.length === 1 ? permitidos[0] : null;
+    const regla = CLIENTES[cliente] && CLIENTES[cliente].regla;
+    $('regla-cliente').hidden = !regla;
+    $('regla-cliente').textContent = regla ? `${CLIENTES[cliente].nombre}: ${regla}` : '';
+
+    const mejor = fija || (valido ? recomendar(kilos) : null);
     [4, 5, 'mixta'].forEach((formato) => {
       const opcion = formulario.querySelector(`input[name="formato"][value="${formato}"]`);
       const label = opcion.closest('label');
       const r = valido ? calcular({ pan: 'marraquetas', formato, kilos }) : null;
+      const permitido = permitidos.includes(formato);
 
       if (formato === 'mixta') {
-        // Si las cajas de 4 kg ya dan el peso exacto, mezclar no tiene sentido.
-        const sobra = !r || kilos % 4 === 0;
-        label.hidden = sobra;
-        if (sobra) opcion.checked = false;
+        label.hidden = !r || !permitido;
+        if (!r || !permitido) opcion.checked = false;
+      } else {
+        label.hidden = !permitido;
+        if (!permitido) opcion.checked = false;
+        if (formato === fija) opcion.checked = true;
       }
 
       let texto = r ? textoFilas(r) : '';
@@ -487,6 +549,7 @@
       texto += ` · 1 caja incompleta con ${numero(r.incompletas[0].kilos)} kg`;
       if (r.marraquetas) texto += ` (${unidades(r.incompletas[0].caja.unidades, r.incompletas[0].formato.aproximado)})`;
     }
+    if (r.latas) texto += ` · ${textoLatasTotal(r.latas)}`;
     vista.textContent = texto;
   }
 
@@ -565,7 +628,7 @@
   }
 
   function actualizarManual(p) {
-    const permitidos = p.pan === 'marraquetas' ? [4, 5] : [5];
+    const permitidos = formatosPermitidos(p.cliente, p.pan).filter((f) => f !== 'mixta');
     formulario.querySelectorAll('input[name="m-kc"]').forEach((input) => {
       const ok = permitidos.includes(Number(input.value));
       input.closest('label').hidden = !ok;
@@ -682,7 +745,7 @@
 
     const kilos = p.kilos;
     const valido = kilos >= 0.5 && kilos <= KILOS_MAXIMOS;
-    actualizarOpciones(kilos, valido);
+    actualizarOpciones(kilos, valido, p.cliente);
 
     if (listo && manual) actualizarManual(p);
     else vistaRapida(p, kilos, valido);
@@ -699,6 +762,9 @@
       return '';
     }
     if (p.pan === 'marraquetas' && !p.formato) return 'Elige qué caja se usará.';
+    if (p.pan === 'marraquetas' && !formatosPermitidos(p.cliente, p.pan).includes(formatoElegido(p.formato))) {
+      return `${CLIENTES[p.cliente].nombre} lleva ${CLIENTES[p.cliente].regla}.`;
+    }
     if (!(p.kilos >= 0.5)) return 'Escribe los kilos (mínimo 0,5).';
     if (p.kilos > KILOS_MAXIMOS) return `Revisa los kilos: el máximo es ${numero(KILOS_MAXIMOS)}.`;
     return '';
@@ -763,7 +829,11 @@
     }
   });
 
+  // Al abrir la página las comandas entran escalonadas una sola vez.
+  if (!sinAnimacion()) {
+    document.body.classList.add('inicio');
+    setTimeout(() => document.body.classList.remove('inicio'), 1400);
+  }
   pintar();
   actualizarFormulario();
 })();
-
