@@ -15,23 +15,55 @@
   };
 
   // El orden de estas listas es el orden de preparación.
+  // kilosCaja: caja usada por los panes que no son marraquetas.
+  // latas: cuántas latas equivalen a una caja de 5 kg (y unidades por lata, si se cuentan).
   const PANES = {
-    hallullas: { nombre: 'Hallullas', orden: 1 },
-    marraquetas: { nombre: 'Marraquetas', orden: 2 }
+    hallullas: { nombre: 'Hallullas', orden: 1, kilosCaja: 5 },
+    marraquetas: { nombre: 'Marraquetas', orden: 2 },
+    rosita: { nombre: 'Pan rosita', orden: 3, kilosCaja: 5, latas: { porCaja: 2.5, unidadesLata: 20 } },
+    coliza: { nombre: 'Pan coliza', orden: 4, kilosCaja: 5, latas: { porCaja: 2 } },
+    bollos: { nombre: 'Pan bollos', orden: 5, kilosCaja: 5, latas: { porCaja: 3 } }
   };
 
+  // formatos: cajas permitidas para las marraquetas de ese cliente (si no se indica, todas).
   const CLIENTES = {
     canuto: { nombre: 'Canuto', color: 'amarillo', cajas: 'amarillas', orden: 1 },
     karen: { nombre: 'Sra. Karen', color: 'verde', cajas: 'verdes', orden: 2 },
-    gaston: { nombre: 'Gastón', color: 'gris', cajas: 'grises', orden: 3 },
+    gaston: { nombre: 'Gastón', color: 'gris', cajas: 'plomas', orden: 3, formatos: [5], regla: 'Torre de 5 kg · 4-1-4' },
     daniel: { nombre: 'Daniel Pinto', color: 'rosado', cajas: 'rosadas', orden: 4 }
   };
+
+  // Cajas que se pueden usar según cliente y pan.
+  function formatosPermitidos(cliente, pan) {
+    if (pan !== 'marraquetas') return [(PANES[pan] && PANES[pan].kilosCaja) || KILOS_CAJA_HALLULLAS];
+    const c = CLIENTES[cliente];
+    return c && c.formatos ? c.formatos.slice() : [4, 5, 'mixta'];
+  }
 
   // ---------- Textos ----------
 
   const numero = (n) => n.toLocaleString('es-CL', { maximumFractionDigits: 3 });
   const plural = (n, uno, varios) => `${numero(n)} ${n === 1 ? uno : varios}`;
   const textoCajas = (n) => plural(n, 'caja', 'cajas');
+
+  // 2,5 → "2½ latas"; 0,8 → "0,8 latas"
+  function textoLatas(v) {
+    const total = Math.round(v * 100) / 100;
+    const entero = Math.floor(total);
+    const resto = Math.round((total - entero) * 100) / 100;
+    if (!resto) return plural(entero, 'lata', 'latas');
+    const fraccion = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[resto];
+    if (fraccion) return `${entero || ''}${fraccion} ${total > 1 ? 'latas' : 'lata'}`;
+    return `${numero(total)} ${total === 1 ? 'lata' : 'latas'}`;
+  }
+
+  // 50 unidades con latas de 20 → "2 latas + 10 un."
+  function textoLatasUnidades(unidades, porLata) {
+    const latas = Math.floor(unidades / porLata);
+    const sueltas = unidades - latas * porLata;
+    if (!latas) return `${numero(sueltas)} un.`;
+    return `${plural(latas, 'lata', 'latas')}${sueltas ? ` + ${numero(sueltas)} un.` : ''}`;
+  }
 
   // ---------- Cálculo ----------
 
@@ -59,16 +91,18 @@
     ];
   }
 
-  // Mezcla de cajas llenas de 5 y 4 kg que da el peso exacto, con la menor cantidad
-  // posible de cajas de 5 kg: casi todo va en cajas de 4 kg y las de 5 kg solo
-  // completan lo que falta. Devuelve null si no se puede llegar al peso exacto.
+  // Mejor mezcla de cajas llenas de 5 y 4 kg (cada fila de un solo tamaño).
+  // Devuelve null si no se puede llegar al peso exacto usando ambos tamaños.
   function combinar(kilos) {
     if (!Number.isInteger(kilos)) return null;
+    let mejor = null;
     for (let cinco = 1; cinco * 5 < kilos; cinco++) {
       const resto = kilos - cinco * 5;
-      if (resto % 4 === 0) return { cinco, cuatro: resto / 4 };
+      if (resto % 4) continue;
+      const opcion = { cinco, cuatro: resto / 4 };
+      if (!mejor || esMejor(puntaje([cinco, opcion.cuatro]), puntaje([mejor.cinco, mejor.cuatro]))) mejor = opcion;
     }
-    return null;
+    return mejor;
   }
 
   // Kilos que lleva una fila: { cajas, kilosCaja, incompleta }. "incompleta" son los
@@ -97,8 +131,9 @@
   }
 
   // Totales a partir de la lista de filas (sirve para el cálculo rápido y el manual).
-  function resumir(filas, esMarraqueta) {
-    const r = { filas, cajas: 0, kilos: 0, tamanos: [], incompletas: [], marraquetas: null };
+  function resumir(filas, pan) {
+    const esMarraqueta = pan === 'marraquetas';
+    const r = { filas, cajas: 0, kilos: 0, tamanos: [], incompletas: [], marraquetas: null, latas: null };
 
     filas.forEach((f, i) => {
       r.cajas += f.cajas;
@@ -134,6 +169,34 @@
       });
       r.marraquetas = { total, aproximado };
     }
+
+    // Latas (pan rosita, coliza y bollos). Se calcula en gramos para no arrastrar decimales.
+    const lat = PANES[pan] && PANES[pan].latas;
+    if (lat) {
+      const latasDe = (kilos, kilosCaja) => Math.round(Math.round(kilos * 1000) * lat.porCaja * 1000 / (kilosCaja * 1000)) / 1000;
+      r.latas = { porCaja: lat.porCaja, unidadesLata: lat.unidadesLata || null, total: 0, unidades: null };
+      let total = 0;
+      let unidades = 0;
+      r.tamanos.forEach((t) => {
+        t.latas = latasDe(t.kilosCaja, t.kilosCaja);
+        total += t.llenas * t.latas;
+        if (lat.unidadesLata) {
+          t.unidades = Math.round(t.latas * lat.unidadesLata);
+          unidades += t.llenas * t.unidades;
+        }
+      });
+      r.incompletas.forEach((x) => {
+        x.latas = latasDe(x.kilos, x.kilosCaja);
+        total += x.latas;
+        if (lat.unidadesLata) {
+          // Se redondea hacia arriba: nunca falta un pan.
+          x.unidades = Math.ceil(Math.round(x.latas * 1000) * lat.unidadesLata / 1000);
+          unidades += x.unidades;
+        }
+      });
+      r.latas.total = Math.round(total * 1000) / 1000;
+      if (lat.unidadesLata) r.latas.unidades = unidades;
+    }
     return r;
   }
 
@@ -141,8 +204,9 @@
   function calcularManual(pedido) {
     const grupos = pedido.manual && pedido.manual.grupos;
     if (!Array.isArray(grupos) || !grupos.length) return null;
+    if (!Object.hasOwn(PANES, pedido.pan)) return null;
     const esMarraqueta = pedido.pan === 'marraquetas';
-    const permitidos = esMarraqueta ? [4, 5] : [KILOS_CAJA_HALLULLAS];
+    const permitidos = esMarraqueta ? [4, 5] : [PANES[pedido.pan].kilosCaja || KILOS_CAJA_HALLULLAS];
     const filas = [];
 
     for (const g of grupos) {
@@ -156,11 +220,12 @@
       }
       if (filas.length > 500) return null;
     }
-    return resumir(filas, esMarraqueta);
+    return resumir(filas, pedido.pan);
   }
 
   function calcular(pedido) {
     if (pedido.modo === 'manual') return calcularManual(pedido);
+    if (!Object.hasOwn(PANES, pedido.pan)) return null;
 
     // Se calcula en gramos para evitar errores con decimales.
     const gramos = Math.round(pedido.kilos * 1000);
@@ -170,14 +235,14 @@
     if (esMarraqueta && pedido.formato === 'mixta') {
       const mezcla = combinar(gramos / 1000);
       if (!mezcla) return null;
-      tamanos = [{ kilosCaja: 4, cajas: mezcla.cuatro }, { kilosCaja: 5, cajas: mezcla.cinco }];
+      tamanos = [{ kilosCaja: 5, cajas: mezcla.cinco }, { kilosCaja: 4, cajas: mezcla.cuatro }];
     } else {
-      const kilosCaja = esMarraqueta ? FORMATOS[pedido.formato].kilos : KILOS_CAJA_HALLULLAS;
+      const kilosCaja = esMarraqueta ? FORMATOS[pedido.formato].kilos : (PANES[pedido.pan].kilosCaja || KILOS_CAJA_HALLULLAS);
       const resto = gramos % (kilosCaja * 1000);
       const llenas = Math.floor(gramos / (kilosCaja * 1000));
       tamanos = [{ kilosCaja, cajas: llenas + (resto ? 1 : 0), incompleta: resto ? resto / 1000 : null }];
     }
-    return resumir(armarFilas(tamanos), esMarraqueta);
+    return resumir(armarFilas(tamanos), pedido.pan);
   }
 
   // Agrupa filas seguidas del mismo tamaño de caja (para escribirlas en texto).
@@ -230,7 +295,8 @@
 
   global.Panaderia = {
     CAJAS_POR_FILA, KILOS_CAJA_HALLULLAS, PESO_CONTROL_HALLULLAS, FORMATOS, PANES, CLIENTES,
-    numero, plural, textoCajas, textoFilas, agruparFilas, kilosFila, repartirCaja,
-    calcular, recomendar, comparar
+    numero, plural, textoCajas, textoFilas, textoLatas, textoLatasUnidades, agruparFilas, kilosFila, repartirCaja,
+    formatosPermitidos, calcular, recomendar, comparar
   };
 })(window);
+
