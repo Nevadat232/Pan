@@ -5,7 +5,7 @@
   const P = global.Panaderia;
   const {
     CAJAS_POR_FILA: FILA, PESO_CONTROL_HALLULLAS, PANES, CLIENTES,
-    numero: n, plural, textoCajas, textoFilas, kilosFila, calcular, recomendar
+    numero: n, plural, textoCajas, textoFilas, textoLatas, textoLatasUnidades, kilosFila, calcular, recomendar
   } = P;
 
   const kg = (x) => `${n(x)} kg`;
@@ -55,7 +55,7 @@
         op(`a = ${n(a)} cajas de 5 kg → ${n(a)} × 5 = ${kg(5 * a)}`),
         op(`${n(K)} − ${n(5 * a)} = ${kg(K - 5 * a)} → ${n(K - 5 * a)} ÷ 4 = ${n(b)} cajas de 4 kg`),
         op(`Comprobación: ${n(5 * a)} + ${n(4 * b)} = ${kg(5 * a + 4 * b)}`),
-        txt('Se usan las menos cajas de 5 kg posibles (solo las que hacen falta para que el peso salga exacto) y el resto va en cajas de 4 kg.')
+        txt('De todas las combinaciones exactas se eligió la que arma menos filas y menos filas a medias.')
       ]
     };
   }
@@ -136,6 +136,37 @@
     return { titulo: 'Marraquetas por caja', lineas };
   }
 
+  // Pan rosita, coliza y bollos: equivalencia en latas.
+  function pasoLatas(r) {
+    const L = r.latas;
+    const lineas = [op(`${textoLatas(L.porCaja)} = 5 kg (una caja llena)`)];
+    if (L.unidadesLata) {
+      const porCaja = Math.round(L.porCaja * L.unidadesLata);
+      lineas.push(
+        txt(`Una lata lleva ${L.unidadesLata} un.; media lata son ${L.unidadesLata / 2} un.`),
+        op(`Caja de 5 kg = ${textoLatasUnidades(porCaja, L.unidadesLata)} = ${porCaja} un.`));
+    }
+    const partes = [];
+    const partesUn = [];
+    r.tamanos.forEach((t) => {
+      if (!t.llenas) return;
+      lineas.push(op(`${n(t.llenas)} cajas llenas × ${n(t.latas)} = ${n(t.llenas * t.latas)} latas`));
+      partes.push(t.llenas * t.latas);
+      if (L.unidadesLata) partesUn.push(t.llenas * t.unidades);
+    });
+    r.incompletas.forEach((x) => {
+      lineas.push(op(`Caja incompleta: ${n(x.kilos)} ÷ ${x.kilosCaja} × ${n(L.porCaja)} = ${textoLatas(x.latas)}`
+        + (L.unidadesLata ? ` → ${x.unidades} un. (se redondea hacia arriba)` : '')));
+      partes.push(x.latas);
+      if (L.unidadesLata) partesUn.push(x.unidades);
+    });
+    if (partes.length > 1) lineas.push(op(`Total: ${partes.map(n).join(' + ')} = ${n(L.total)} latas`));
+    if (L.unidadesLata) {
+      lineas.push(op(`Unidades: ${partesUn.map(n).join(' + ')} = ${n(L.unidades)} un. → ${textoLatasUnidades(L.unidades, L.unidadesLata)}`));
+    }
+    return { titulo: 'Latas', lineas };
+  }
+
   function pasoComparacion(pedido) {
     const mejor = recomendar(pedido.kilos);
     const lineas = [txt('Así quedaría el mismo pedido con cada tipo de caja:')];
@@ -169,6 +200,8 @@
     if (!manual && esMarraqueta) {
       datos.push(['Caja elegida', ETIQUETA[pedido.formato]]);
     }
+    if (esMarraqueta && cliente.regla) datos.push(['Regla del cliente', cliente.regla]);
+    if (r.latas) datos.push(['Equivalencia', `${textoLatas(r.latas.porCaja)} = 5 kg`]);
     datos.push(['Máximo por fila', `${FILA} cajas`]);
 
     const pasos = [];
@@ -182,7 +215,8 @@
       pasos.push(pasoFilas(r));
     }
     if (esMarraqueta) pasos.push(pasoUnidades(r));
-    if (!manual && esMarraqueta) pasos.push(pasoComparacion(pedido));
+    if (r.latas) pasos.push(pasoLatas(r));
+    if (!manual && esMarraqueta && !cliente.formatos) pasos.push(pasoComparacion(pedido));
 
     const resultado = [
       `${textoCajas(r.cajas)} en total, ${kg(r.kilos)}`,
@@ -193,6 +227,11 @@
     });
     if (r.marraquetas) {
       resultado.push(`${r.marraquetas.aproximado ? 'Aprox. ' : ''}${n(r.marraquetas.total)} marraquetas`);
+    }
+    if (r.latas) {
+      resultado.push(r.latas.unidadesLata
+        ? `Latas: ${textoLatasUnidades(r.latas.unidades, r.latas.unidadesLata)} (${n(r.latas.unidades)} un.)`
+        : `Latas: ${textoLatas(r.latas.total)}`);
     }
     if (pedido.pan === 'hallullas') {
       resultado.push(`Referencia de pesaje: al terminar todas las filas, pesar el conjunto y dejarlo en ${kg(PESO_CONTROL_HALLULLAS)}. No cambia el cálculo.`);
