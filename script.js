@@ -35,7 +35,7 @@
     if (p.modo === 'manual') return calcular(p) !== null;
     return p.pan !== 'marraquetas'
       || Object.hasOwn(FORMATOS, p.formato)
-      || (p.formato === 'mixta' && calcular(p) !== null);
+      || ((p.formato === 'mixta' || p.formato === 'gaston') && calcular(p) !== null);
   }
 
   // Deja "hechas" (filas terminadas) y "lista" coherentes entre sí. También
@@ -262,9 +262,10 @@
 
     const cuerpo = crear('div', 'cuerpo');
 
-    let formato = `cajas de ${pedido.formato || 5} kg`;
+    let formato = `cajas de ${pedido.formato || (PANES[pedido.pan].kilosCaja || 5)} kg`;
     if (pedido.modo === 'manual') formato = 'filas armadas a mano';
     else if (pedido.formato === 'mixta') formato = 'cajas mixtas (5 y 4 kg)';
+    else if (pedido.formato === 'gaston') formato = 'cajas de 4 kg';
     const pan = crear('div', 'tipo-pan');
     const ficha = crear('span', 'ficha-pan');
     ficha.append(iconoPan(pedido.pan));
@@ -272,7 +273,9 @@
     const nombrePan = crear('p', 'tipo-pan-nombre');
     nombrePan.append(crear('strong', '', PANES[pedido.pan].nombre));
     if (pedido.modo === 'manual') nombrePan.append(crear('span', 'chip', 'Manual'));
-    if (pedido.pan === 'marraquetas' && cliente.regla) nombrePan.append(crear('span', 'chip chip-regla', cliente.regla));
+    if (pedido.formato === 'gaston') {
+      nombrePan.append(crear('span', 'chip chip-regla', `${plural(pedido.cincos, 'caja', 'cajas')} de 5 kg entremedio`));
+    }
     textoPan.append(nombrePan, crear('p', 'tipo-pan-detalle', `${numero(r.kilos)} kg · ${formato}`));
     pan.append(ficha, textoPan);
 
@@ -298,8 +301,8 @@
       total.append(crear('strong', '', textoLatasTotal(L)));
       if (L.unidadesLata) total.append(crear('span', '', ` · ${numero(L.unidades)} un.`));
       const porCaja = L.unidadesLata
-        ? `${textoLatasUnidades(Math.round(L.porCaja * L.unidadesLata), L.unidadesLata)} por caja de 5 kg`
-        : `${textoLatas(L.porCaja)} por caja de 5 kg`;
+        ? `${textoLatasUnidades(Math.round(L.porCaja * L.unidadesLata), L.unidadesLata)} por caja de ${L.kilosCaja} kg`
+        : `${textoLatas(L.porCaja)} por caja de ${L.kilosCaja} kg`;
       latas.append(total, crear('p', 'latas-caja', porCaja));
       cuerpo.append(latas);
     }
@@ -499,29 +502,34 @@
       pan: datos.get('pan'),
       modo: datos.get('modo') || 'rapido',
       formato: datos.get('formato'),
+      cincos: Number($('cincos').value || 0),
       kilos: Number($('kilos').value)
     };
   }
 
-  const formatoElegido = (valor) => (valor === 'mixta' ? 'mixta' : Number(valor));
+  const formatoElegido = (valor) => (valor === 'mixta' || valor === 'gaston' ? valor : Number(valor));
 
   // Muestra en cada opción de caja cómo quedaría el pedido y cuál conviene.
-  function actualizarOpciones(kilos, valido, cliente) {
-    // Algunos clientes tienen caja obligatoria (Gastón: torre de 5 kg, armado 4-1-4).
+  function actualizarOpciones(kilos, valido, cliente, cincos) {
+    // Algunos clientes tienen su propia caja (Gastón: 4 kg con las de 5 kg que él pida entremedio).
     const permitidos = formatosPermitidos(cliente, 'marraquetas');
     const fija = permitidos.length === 1 ? permitidos[0] : null;
     const regla = CLIENTES[cliente] && CLIENTES[cliente].regla;
     $('regla-cliente').hidden = !regla;
     $('regla-cliente').textContent = regla ? `${CLIENTES[cliente].nombre}: ${regla}` : '';
+    $('campo-cincos').hidden = !permitidos.includes('gaston');
 
     const mejor = fija || (valido ? recomendar(kilos) : null);
-    [4, 5, 'mixta'].forEach((formato) => {
+    [4, 5, 'mixta', 'gaston'].forEach((formato) => {
       const opcion = formulario.querySelector(`input[name="formato"][value="${formato}"]`);
       const label = opcion.closest('label');
-      const r = valido ? calcular({ pan: 'marraquetas', formato, kilos }) : null;
+      const r = valido ? calcular({ pan: 'marraquetas', formato, kilos, cincos }) : null;
       const permitido = permitidos.includes(formato);
 
-      if (formato === 'mixta') {
+      if (formato === 'gaston') {
+        label.hidden = !permitido;
+        opcion.checked = permitido;
+      } else if (formato === 'mixta') {
         label.hidden = !r || !permitido;
         if (!r || !permitido) opcion.checked = false;
       } else {
@@ -533,7 +541,7 @@
       let texto = r ? textoFilas(r) : '';
       if (r && r.incompletas.length) texto += ` (1 caja lleva solo ${numero(r.incompletas[0].kilos)} kg)`;
       label.querySelector('small').textContent = texto;
-      label.querySelector('em').hidden = formato !== mejor;
+      label.querySelector('em').hidden = formato !== mejor || formato === fija;
     });
   }
 
@@ -543,7 +551,11 @@
       vista.textContent = '';
       return;
     }
-    const r = calcular({ pan: p.pan, formato: formatoElegido(p.formato), kilos });
+    const r = calcular({ pan: p.pan, formato: formatoElegido(p.formato), kilos, cincos: p.cincos });
+    if (!r) {
+      vista.textContent = '';
+      return;
+    }
     let texto = `${plural(r.filas.length, 'fila', 'filas')}: ${textoFilas(r)}`;
     if (r.incompletas.length) {
       texto += ` · 1 caja incompleta con ${numero(r.incompletas[0].kilos)} kg`;
@@ -628,7 +640,8 @@
   }
 
   function actualizarManual(p) {
-    const permitidos = formatosPermitidos(p.cliente, p.pan).filter((f) => f !== 'mixta');
+    const fp = formatosPermitidos(p.cliente, p.pan);
+    const permitidos = fp.includes('gaston') ? [4, 5] : fp.filter((f) => f !== 'mixta');
     formulario.querySelectorAll('input[name="m-kc"]').forEach((input) => {
       const ok = permitidos.includes(Number(input.value));
       input.closest('label').hidden = !ok;
@@ -745,7 +758,7 @@
 
     const kilos = p.kilos;
     const valido = kilos >= 0.5 && kilos <= KILOS_MAXIMOS;
-    actualizarOpciones(kilos, valido, p.cliente);
+    actualizarOpciones(kilos, valido, p.cliente, p.cincos);
 
     if (listo && manual) actualizarManual(p);
     else vistaRapida(p, kilos, valido);
@@ -767,6 +780,10 @@
     }
     if (!(p.kilos >= 0.5)) return 'Escribe los kilos (mínimo 0,5).';
     if (p.kilos > KILOS_MAXIMOS) return `Revisa los kilos: el máximo es ${numero(KILOS_MAXIMOS)}.`;
+    if (p.pan === 'marraquetas' && p.formato === 'gaston') {
+      if (!Number.isInteger(p.cincos) || p.cincos < 0) return 'Las cajas de 5 kg deben ser un número entero (0 o más).';
+      if (p.cincos * 5 > p.kilos) return `Con ${numero(p.kilos)} kg caben como máximo ${Math.floor(p.kilos / 5)} cajas de 5 kg.`;
+    }
     return '';
   }
 
@@ -804,6 +821,7 @@
         ...base,
         modo: 'rapido',
         formato: p.pan === 'marraquetas' ? formatoElegido(p.formato) : null,
+        ...(p.pan === 'marraquetas' && p.formato === 'gaston' ? { cincos: p.cincos } : {}),
         kilos: Math.round(p.kilos * 1000) / 1000
       });
     }
