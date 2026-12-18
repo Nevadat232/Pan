@@ -24,7 +24,17 @@
         <stop offset="1" stop-color="#efd29a"/>
       </linearGradient>
       <path id="corte-rosita" d="M32.6 29.2C36 22.5 41 18 47 16" fill="none" stroke-linecap="round"/>
-      <path id="corte-bollo" d="M-9 0Q0 -6.2 9 0Q0 3.4 -9 0Z"/>
+      <radialGradient id="g-integral" cx=".38" cy=".3" r=".85">
+        <stop offset="0" stop-color="#c99464"/>
+        <stop offset=".5" stop-color="#9a6234"/>
+        <stop offset="1" stop-color="#6b3f1d"/>
+      </radialGradient>
+      <path id="domo-amasado" d="M6.5 38C6 25 17 15.5 32 15.5C47 15.5 58 25 57.5 38C51 44.5 13 44.5 6.5 38Z" stroke="#6a3f1c" stroke-width="2" stroke-linejoin="round"/>
+      <g id="pinchazos-amasado">
+        <circle cx="25" cy="26" r="1.5"/><circle cx="32" cy="24.5" r="1.5"/><circle cx="39" cy="26" r="1.5"/>
+        <circle cx="25" cy="32.5" r="1.5"/><circle cx="32" cy="31.5" r="1.5"/><circle cx="39" cy="32.5" r="1.5"/>
+      </g>
+      <path id="corte-bollo"d="M-9 0Q0 -6.2 9 0Q0 3.4 -9 0Z"/>
     </defs>
 
     <!-- Hallulla: disco plano con los pinchazos -->
@@ -111,6 +121,41 @@
         <path d="M10 28Q21 22.5 35 22.8" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/>
       </g>
     </symbol>
+
+    <!-- Pan amasado: redondo y abombado, con pinchazos y harina -->
+    <symbol id="pan-amasado" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="53" rx="25" ry="4.5" fill="#3b2412" opacity=".14"/>
+      <ellipse cx="32" cy="40.5" rx="25.5" ry="8.5" fill="url(#g-lado)" stroke="#6a3f1c" stroke-width="2"/>
+      <use href="#domo-amasado" fill="url(#g-dorado)"/>
+      <ellipse cx="32" cy="28" rx="17" ry="9" fill="#fbecc9" opacity=".45"/>
+      <use href="#pinchazos-amasado" fill="#7a471d"/>
+      <g fill="#fffaf0" opacity=".8">
+        <circle cx="19" cy="29" r=".9"/><circle cx="45" cy="21" r=".8"/><circle cx="47" cy="31" r=".9"/><circle cx="21" cy="21.5" r=".8"/><circle cx="35" cy="37" r=".8"/>
+      </g>
+      <path d="M12 30Q15 21 25 18" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+
+    <!-- Pan amasado integral: misma forma, masa oscura con salvado y avena -->
+    <symbol id="pan-integral" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="53" rx="25" ry="4.5" fill="#3b2412" opacity=".14"/>
+      <ellipse cx="32" cy="40.5" rx="25.5" ry="8.5" fill="#5e3719" stroke="#4a2c12" stroke-width="2"/>
+      <use href="#domo-amasado" fill="url(#g-integral)" stroke="#4a2c12"/>
+      <use href="#pinchazos-amasado" fill="#3d230e"/>
+      <g fill="#4a2c12" opacity=".7">
+        <ellipse cx="18" cy="31" rx="1.2" ry=".7" transform="rotate(30 18 31)"/>
+        <ellipse cx="44" cy="22" rx="1.2" ry=".7" transform="rotate(-20 44 22)"/>
+        <ellipse cx="47" cy="34" rx="1.1" ry=".6" transform="rotate(50 47 34)"/>
+        <ellipse cx="29" cy="38" rx="1.1" ry=".6"/>
+      </g>
+      <g fill="#f1dcb4" stroke="#8a5a2e" stroke-width=".5">
+        <ellipse cx="20.5" cy="22.5" rx="2.4" ry="1.1" transform="rotate(-35 20.5 22.5)"/>
+        <ellipse cx="42" cy="29" rx="2.4" ry="1.1" transform="rotate(25 42 29)"/>
+        <ellipse cx="33" cy="19.5" rx="2.2" ry="1" transform="rotate(10 33 19.5)"/>
+        <ellipse cx="17" cy="35" rx="2.2" ry="1" transform="rotate(60 17 35)"/>
+        <ellipse cx="48" cy="38" rx="2" ry=".9" transform="rotate(-30 48 38)"/>
+      </g>
+      <path d="M12 30Q15 21 25 18" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
   </svg>
 
   <main class="pagina">
@@ -142,6 +187,8 @@
           <label class="opcion opcion-pan"><input type="radio" name="pan" value="rosita"><span><svg class="icono-pan" viewBox="0 0 64 64" aria-hidden="true"><use href="#pan-rosita"/></svg>Rosita</span></label>
           <label class="opcion opcion-pan"><input type="radio" name="pan" value="coliza"><span><svg class="icono-pan" viewBox="0 0 64 64" aria-hidden="true"><use href="#pan-coliza"/></svg>Coliza</span></label>
           <label class="opcion opcion-pan"><input type="radio" name="pan" value="bollos"><span><svg class="icono-pan" viewBox="0 0 64 64" aria-hidden="true"><use href="#pan-bollos"/></svg>Bollos</span></label>
+          <label class="opcion opcion-pan"><input type="radio" name="pan" value="amasado"><span><svg class="icono-pan" viewBox="0 0 64 64" aria-hidden="true"><use href="#pan-amasado"/></svg>Amasado</span></label>
+          <label class="opcion opcion-pan"><input type="radio" name="pan" value="integral"><span><svg class="icono-pan" viewBox="0 0 64 64" aria-hidden="true"><use href="#pan-integral"/></svg>Integral</span></label>
         </div>
       </fieldset>
 
@@ -165,7 +212,12 @@
             <label class="opcion"><input type="radio" name="formato" value="4"><span><strong>Caja de 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
             <label class="opcion"><input type="radio" name="formato" value="5"><span><strong>Caja de 5 kg</strong><em hidden>Recomendada</em><small></small></span></label>
             <label class="opcion" hidden><input type="radio" name="formato" value="mixta"><span><strong>Mixta: 5 y 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
+            <label class="opcion" hidden><input type="radio" name="formato" value="gaston"><span><strong>Cajas de 4 kg</strong><em hidden>Recomendada</em><small></small></span></label>
           </div>
+          <label id="campo-cincos" class="campo campo-cincos revela" hidden>
+            Cajas de 5 kg entremedio
+            <input id="cincos" name="cincos" type="number" min="0" step="1" inputmode="numeric" value="0">
+          </label>
         </fieldset>
       </div>
 
