@@ -11,7 +11,7 @@
   const kg = (x) => `${n(x)} kg`;
   const op = (texto) => ({ texto, op: true }); // línea con una operación
   const txt = (texto) => ({ texto });          // línea de explicación
-  const ETIQUETA = { 4: 'Caja de 4 kg', 5: 'Caja de 5 kg', mixta: 'Mixta: cajas de 5 y 4 kg' };
+  const ETIQUETA = { 4: 'Caja de 4 kg', 5: 'Caja de 5 kg', mixta: 'Mixta: cajas de 5 y 4 kg', gaston: 'Cajas de 4 kg' };
   const cajasDe = (r, kc) => r.filas.filter((f) => f.kilosCaja === kc).reduce((s, f) => s + f.cajas, 0);
 
   function pasoTamanos(r) {
@@ -58,6 +58,29 @@
         txt('De todas las combinaciones exactas se eligió la que arma menos filas y menos filas a medias.')
       ]
     };
+  }
+
+  // Gastón: cajas de 4 kg, con las de 5 kg que él pide intercaladas.
+  function pasoGaston(pedido, r) {
+    const K = pedido.kilos;
+    const c5 = pedido.cincos;
+    const usado5 = c5 * 5;
+    const resto = Math.round((K - usado5) * 1000) / 1000;
+    const llenas = Math.floor(Math.round(resto * 1000) / 4000);
+    const sobra = Math.round((resto - llenas * 4) * 1000) / 1000;
+    const lineas = [
+      txt('Gastón usa cajas de 4 kg y decide cuántas de 5 kg van entremedio.'),
+      op(`Cajas de 5 kg pedidas: ${n(c5)} → ${n(c5)} × 5 = ${kg(usado5)}`),
+      op(`Quedan ${n(K)} − ${n(usado5)} = ${kg(resto)} para cajas de 4 kg`),
+      op(`${n(resto)} ÷ 4 = ${n(resto / 4)} → ${n(llenas)} cajas llenas de 4 kg (${kg(llenas * 4)})`)
+    ];
+    if (sobra) {
+      lineas.push(
+        op(`Sobran ${n(resto)} − ${n(llenas * 4)} = ${kg(sobra)}`),
+        txt(`Esos ${kg(sobra)} van en una caja de 4 kg incompleta, que se marca en rojo.`));
+    }
+    lineas.push(txt('Las filas de 5 kg se colocan entremedio de las filas de 4 kg.'));
+    return { titulo: 'Cajas de 4 kg y de 5 kg', lineas };
   }
 
   function pasoFilas(r) {
@@ -139,12 +162,12 @@
   // Pan rosita, coliza y bollos: equivalencia en latas.
   function pasoLatas(r) {
     const L = r.latas;
-    const lineas = [op(`${textoLatas(L.porCaja)} = 5 kg (una caja llena)`)];
+    const lineas = [op(`${textoLatas(L.porCaja)} = ${L.kilosCaja} kg (una caja llena)`)];
     if (L.unidadesLata) {
       const porCaja = Math.round(L.porCaja * L.unidadesLata);
       lineas.push(
         txt(`Una lata lleva ${L.unidadesLata} un.; media lata son ${L.unidadesLata / 2} un.`),
-        op(`Caja de 5 kg = ${textoLatasUnidades(porCaja, L.unidadesLata)} = ${porCaja} un.`));
+        op(`Caja de ${L.kilosCaja} kg = ${textoLatasUnidades(porCaja, L.unidadesLata)} = ${porCaja} un.`));
     }
     const partes = [];
     const partesUn = [];
@@ -200,8 +223,9 @@
     if (!manual && esMarraqueta) {
       datos.push(['Caja elegida', ETIQUETA[pedido.formato]]);
     }
+    if (!manual && pedido.formato === 'gaston') datos.push(['Cajas de 5 kg entremedio', n(pedido.cincos)]);
     if (esMarraqueta && cliente.regla) datos.push(['Regla del cliente', cliente.regla]);
-    if (r.latas) datos.push(['Equivalencia', `${textoLatas(r.latas.porCaja)} = 5 kg`]);
+    if (r.latas) datos.push(['Equivalencia', `${textoLatas(r.latas.porCaja)} = ${r.latas.kilosCaja} kg`]);
     datos.push(['Máximo por fila', `${FILA} cajas`]);
 
     const pasos = [];
@@ -211,7 +235,8 @@
       if (operaciones) pasos.push(operaciones);
     } else {
       pasos.push(pasoTamanos(r));
-      pasos.push(pedido.formato === 'mixta' && esMarraqueta ? pasoMezcla(pedido, r) : pasoCajas(pedido, r));
+      if (esMarraqueta && pedido.formato === 'gaston') pasos.push(pasoGaston(pedido, r));
+      else pasos.push(pedido.formato === 'mixta' && esMarraqueta ? pasoMezcla(pedido, r) : pasoCajas(pedido, r));
       pasos.push(pasoFilas(r));
     }
     if (esMarraqueta) pasos.push(pasoUnidades(r));
