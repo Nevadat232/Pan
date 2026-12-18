@@ -224,13 +224,34 @@
     const nota = crear('div', 'nota-roja');
     nota.append(crear('strong', '', r.incompletas.length === 1 ? 'Caja incompleta' : `${r.incompletas.length} cajas incompletas`));
     r.incompletas.slice(0, 4).forEach((x) => {
-      let texto = `Fila ${x.fila + 1}: poner solo ${numero(x.kilos)} kg en una caja de ${x.kilosCaja} kg`;
-      if (r.marraquetas) texto += ` (= ${unidades(x.caja.unidades, x.formato.aproximado)}: ${textoReparto(x.caja)})`;
-      if (r.latas) texto += ` (= ${textoLatasIncompleta(x, r.latas)})`;
-      nota.append(crear('p', '', texto));
+      // Lo que hay que poner, grande y directo: latas, marraquetas o kilos.
+      const poner = crear('p', 'poner');
+      poner.append(crear('span', 'poner-etiqueta', `Fila ${x.fila + 1} · poner`));
+      if (r.latas) {
+        poner.append(crear('strong', 'poner-cantidad', textoLatasIncompleta(x, r.latas)));
+        poner.append(crear('span', 'poner-kilos', `= ${numero(x.kilos)} kg`));
+      } else if (r.marraquetas) {
+        poner.append(crear('strong', 'poner-cantidad', unidades(x.caja.unidades, x.formato.aproximado)));
+        poner.append(crear('span', 'poner-kilos', `= ${numero(x.kilos)} kg`));
+      } else {
+        poner.append(crear('strong', 'poner-cantidad', `${numero(x.kilos)} kg`));
+      }
+      nota.append(poner);
+      let detalle = `En una caja de ${x.kilosCaja} kg`;
+      if (r.marraquetas) detalle += `: ${textoReparto(x.caja)}`;
+      if (r.latas && r.latas.unidadesLata) detalle += ` (${numero(x.unidades)} un.)`;
+      nota.append(crear('p', 'poner-detalle', detalle));
     });
     if (r.incompletas.length > 4) nota.append(crear('p', '', `y ${r.incompletas.length - 4} más (ver el «?»)`));
+    if (r.latas) nota.append(crear('p', 'poner-detalle', `1 lata = ${textoKilosLata(r.latas)}`));
     return nota;
+  }
+
+  // Cuántos kilos tiene una lata de ese pan (ej.: amasado 2 kg; bollos aprox. 1,67 kg).
+  function textoKilosLata(L) {
+    const exacto = L.kilosCaja / L.porCaja;
+    const redondo = Math.round(exacto * 100) / 100;
+    return `${redondo === exacto ? '' : 'aprox. '}${numero(redondo)} kg${L.unidadesLata ? ` (${L.unidadesLata} un.)` : ''}`;
   }
 
   // ---------- Comandas ----------
@@ -560,8 +581,9 @@
     if (r.incompletas.length) {
       texto += ` · 1 caja incompleta con ${numero(r.incompletas[0].kilos)} kg`;
       if (r.marraquetas) texto += ` (${unidades(r.incompletas[0].caja.unidades, r.incompletas[0].formato.aproximado)})`;
+      if (r.latas) texto += ` → poner ${textoLatasIncompleta(r.incompletas[0], r.latas)}`;
     }
-    if (r.latas) texto += ` · ${textoLatasTotal(r.latas)}`;
+    if (r.latas) texto += ` · ${textoLatasTotal(r.latas)} en total`;
     vista.textContent = texto;
   }
 
