@@ -215,6 +215,8 @@ legend, .etiqueta {
   font-weight: 600;
   animation: revela .28s var(--ease);
 }
+.campo-cincos { margin-top: .6rem; }
+.campo-cincos input { font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 input[type="number"], #calc-expr {
   width: 100%;
