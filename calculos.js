@@ -16,20 +16,23 @@
 
   // El orden de estas listas es el orden de preparación.
   // kilosCaja: caja usada por los panes que no son marraquetas.
-  // latas: cuántas latas equivalen a una caja de 5 kg (y unidades por lata, si se cuentan).
+  // latas: cuántas latas equivalen a una caja llena (y unidades por lata, si se cuentan).
   const PANES = {
     hallullas: { nombre: 'Hallullas', orden: 1, kilosCaja: 5 },
     marraquetas: { nombre: 'Marraquetas', orden: 2 },
     rosita: { nombre: 'Pan rosita', orden: 3, kilosCaja: 5, latas: { porCaja: 2.5, unidadesLata: 20 } },
     coliza: { nombre: 'Pan coliza', orden: 4, kilosCaja: 5, latas: { porCaja: 2 } },
-    bollos: { nombre: 'Pan bollos', orden: 5, kilosCaja: 5, latas: { porCaja: 3 } }
+    bollos: { nombre: 'Pan bollos', orden: 5, kilosCaja: 5, latas: { porCaja: 3 } },
+    amasado: { nombre: 'Pan amasado', orden: 6, kilosCaja: 4, latas: { porCaja: 2 } },
+    integral: { nombre: 'Amasado integral', orden: 7, kilosCaja: 4, latas: { porCaja: 2 } }
   };
 
   // formatos: cajas permitidas para las marraquetas de ese cliente (si no se indica, todas).
   const CLIENTES = {
     canuto: { nombre: 'Canuto', color: 'amarillo', cajas: 'amarillas', orden: 1 },
     karen: { nombre: 'Sra. Karen', color: 'verde', cajas: 'verdes', orden: 2 },
-    gaston: { nombre: 'Gastón', color: 'gris', cajas: 'plomas', orden: 3, formatos: [5], regla: 'Torre de 5 kg · 4-1-4' },
+    // Gastón: marraquetas en cajas de 4 kg; él decide cuántas de 5 kg van entremedio.
+    gaston: { nombre: 'Gastón', color: 'gris', cajas: 'plomas', orden: 3, formatos: ['gaston'], regla: 'cajas de 4 kg, con las de 5 kg que pida entremedio' },
     daniel: { nombre: 'Daniel Pinto', color: 'rosado', cajas: 'rosadas', orden: 4 }
   };
 
@@ -174,7 +177,7 @@
     const lat = PANES[pan] && PANES[pan].latas;
     if (lat) {
       const latasDe = (kilos, kilosCaja) => Math.round(Math.round(kilos * 1000) * lat.porCaja * 1000 / (kilosCaja * 1000)) / 1000;
-      r.latas = { porCaja: lat.porCaja, unidadesLata: lat.unidadesLata || null, total: 0, unidades: null };
+      r.latas = { porCaja: lat.porCaja, kilosCaja: PANES[pan].kilosCaja, unidadesLata: lat.unidadesLata || null, total: 0, unidades: null };
       let total = 0;
       let unidades = 0;
       r.tamanos.forEach((t) => {
@@ -231,6 +234,19 @@
     const gramos = Math.round(pedido.kilos * 1000);
     const esMarraqueta = pedido.pan === 'marraquetas';
     let tamanos;
+
+    // Gastón: el resto en cajas de 4 kg y sus cajas de 5 kg intercaladas entremedio.
+    if (esMarraqueta && pedido.formato === 'gaston') {
+      const cincos = pedido.cincos;
+      if (!Number.isInteger(cincos) || cincos < 0 || cincos * 5000 > gramos) return null;
+      const resto4 = gramos - cincos * 5000;
+      const sobra = resto4 % 4000;
+      const llenas4 = Math.floor(resto4 / 4000);
+      const filas4 = armarFilas([{ kilosCaja: 4, cajas: llenas4 + (sobra ? 1 : 0), incompleta: sobra ? sobra / 1000 : null }]);
+      const filas5 = armarFilas([{ kilosCaja: 5, cajas: cincos, incompleta: null }]);
+      const corte = Math.ceil(filas4.length / 2);
+      return resumir([...filas4.slice(0, corte), ...filas5, ...filas4.slice(corte)], pedido.pan);
+    }
 
     if (esMarraqueta && pedido.formato === 'mixta') {
       const mezcla = combinar(gramos / 1000);
@@ -299,4 +315,3 @@
     formatosPermitidos, calcular, recomendar, comparar
   };
 })(window);
-
